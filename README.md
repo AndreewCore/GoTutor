@@ -7,6 +7,14 @@ los errores, con explicaciones de cada fase.
 Proyecto de Lenguajes de Programación (ESPOL), grupo 3. Las normas de trabajo
 del grupo están en [CONTRIBUTING.md](CONTRIBUTING.md).
 
+> **Versión de la sustentación: `v0.3.1`.** Es la versión que el grupo presentó
+> en la sustentación: los avances 1, 2 y 3 (léxico, sintáctico y semántico).
+> Se conserva intacta en la etiqueta
+> [`v0.3.1`](https://github.com/LosGogos-G3/GoTutor/releases/tag/v0.3.1) del repo
+> del grupo, [LosGogos-G3/GoTutor](https://github.com/LosGogos-G3/GoTutor).
+> El desarrollo posterior continúa de forma personal en
+> [AndreewCore/GoTutor](https://github.com/AndreewCore/GoTutor).
+
 ```
 GoTutor/
 ├── algoritmos/               algoritmoN.go (válido) y sus versiones con errores de cada fase
