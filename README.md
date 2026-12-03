@@ -184,11 +184,27 @@ python probar_semantico.py ../algoritmos/algoritmo2_errorsem2.go -u Danilogb18
 ```
 
 Lo que no se considera está listado al inicio de `semantico.py`. Entre otras
-cosas, no se revisan los structs y sus métodos, las llamadas a paquetes
-(`fmt.Println`), los argumentos contra los parámetros de una función ni las
-variables declaradas y nunca usadas. Para no dar errores en cascada, una
-expresión que tuvo un error o que usa algo no considerado tiene el tipo
-`error`, y las reglas no se aplican sobre ella.
+cosas, no se revisan los structs y sus métodos ni las llamadas a paquetes
+(`fmt.Println`). Para no dar errores en cascada, una expresión que tuvo un
+error o que usa algo no considerado tiene el tipo `error`, y las reglas no se
+aplican sobre ella.
+
+### Después de la sustentación
+
+Validaciones agregadas sobre `v0.3.1` (último bloque de `semantico.py`,
+pruebas en `backend/tests/test_semantico.py`):
+
+- **Llamadas a funciones**: la cantidad y el tipo de los argumentos coinciden
+  con los parámetros. Una función se puede llamar antes de su declaración,
+  como en Go.
+- **Asignación compuesta e incremento**: `x += v` y `x -= v` siguen las reglas
+  de `+` y `-`, y `x++` / `x--` solo se aplican a números.
+- **Constantes**: no se les asigna un valor nuevo ni se incrementan.
+- **Declaraciones sin usar**: variables locales y paquetes importados que
+  nunca se usan, que Go no compila.
+- **Constantes enteras sin tipo**: `var x float64 = 0` y `x * 2` con `x`
+  float64 son válidos, como en Go. La regla de Conversión sigue reportando un
+  valor que ya es `int` (una variable o una llamada).
 
 ## Logs
 
