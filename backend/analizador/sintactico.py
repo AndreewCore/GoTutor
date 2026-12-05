@@ -79,8 +79,9 @@ implementa; se anota aquí para explicarlo en la sustentación.
 
   Limitaciones aceptadas:
   - Sin inserción automática de ';': los saltos de línea se ignoran y ';' es
-    opcional (`sentencia : PUNTO_COMA`). Se acepta `x := 1 y := 2` en una
-    misma línea, que Go rechaza.
+    opcional (`sentencia : PUNTO_COMA`). Para no aceptar `x := 1 y := 2`,
+    que Go rechaza, `p_sentencias` exige un ';' o un salto de línea entre
+    dos sentencias seguidas (`_validar_separador`).
   - Sin coma final en literales de varias líneas (`lista_valores`).
   - Por lo mismo, `return` sin valor seguido de una línea que empieza con
     un ID se lee como `return x` (conflicto shift/reduce esperado).
@@ -138,7 +139,47 @@ def p_sentencias(p):
                   | sentencias sentencia"""
     # Las sentencias vacías (un ';' suelto) llegan como None y no van al árbol.
     previas = [] if len(p) == 2 else p[1]
+    # Junto a una sentencia de error, la recuperación corta la línea en
+    # cualquier punto: avisar además de un ';' sería un error en cascada.
+    if len(p) == 3 and not _es_error(p[2]) and not (previas and _es_error(previas[-1])):
+        _validar_separador(p.lexpos(2))
     p[0] = previas + ([p[len(p) - 1]] if p[len(p) - 1] is not None else [])
+
+
+def _es_error(nodo) -> bool:
+    """Indica si `nodo` es la sentencia que deja la recuperación de errores."""
+    return nodo is not None and nodo.tipo == "Error"
+
+
+def _validar_separador(inicio: int) -> None:
+    """Exige ';' o salto de línea antes de la sentencia que empieza en `inicio`.
+
+    Go separa las sentencias con ';', que inserta solo al final de cada línea.
+    GoTutor no hace esa inserción, así que basta con mirar el token anterior:
+    si está en la misma línea y no es ';', faltó el separador (`x := 1 y := 2`).
+    El primer token de una sentencia se cuenta siempre desde `sentencias`, por
+    eso después de '{' o de ':' en un `case` nunca se llega aquí.
+    """
+    if _memoria is None:
+        return
+    indice = _memoria.indice_de(inicio)
+    if indice is None or indice == 0:
+        return
+    actual, anterior = _memoria.tokens[indice], _memoria.tokens[indice - 1]
+    if (actual.type == "PUNTO_COMA" or anterior.type == "PUNTO_COMA"
+            or anterior.lineno < actual.lineno):
+        return
+    # Si la línea ya tiene un error, el que falte ';' es casi seguro efecto suyo.
+    if any(e.linea in (anterior.lineno, actual.lineno) for e in _errores):
+        return
+    _errores.append(ErrorAnalisis(
+        fase="syn",
+        linea=anterior.lineno,
+        columna=_fin_de(anterior),
+        mensaje=f"Faltó ';' entre dos instrucciones de la línea {anterior.lineno}: "
+                f"después de '{anterior.value}' empieza otra con '{actual.value}'.",
+        sugerencia="Escribe cada instrucción en su propia línea o sepáralas con ';'.",
+    ))
 
 
 def p_sentencia_comun(p):
@@ -273,6 +314,10 @@ class _LexerConMemoria:
         self.lexer = lexer
         self.anterior = None
         self.actual = None
+        # Todos los tokens leídos, para que _validar_separador vea el que
+        # precede a una sentencia; `_posiciones` los ubica por su lexpos.
+        self.tokens = []
+        self._posiciones = {}
 
     def __getattr__(self, nombre):
         """Delega el resto (lineno, lexpos...) al lexer real.
@@ -288,7 +333,14 @@ class _LexerConMemoria:
     def token(self):
         """Entrega el siguiente token al parser y recuerda el anterior."""
         self.anterior, self.actual = self.actual, self.lexer.token()
+        if self.actual is not None:
+            self._posiciones[self.actual.lexpos] = len(self.tokens)
+            self.tokens.append(self.actual)
         return self.actual
+
+    def indice_de(self, lexpos):
+        """Índice en `tokens` del token que empieza en `lexpos`, o None."""
+        return self._posiciones.get(lexpos)
 
 
 # El lexer de la ejecución actual, para que p_error vea el token anterior.
