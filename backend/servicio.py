@@ -4,8 +4,8 @@ Estados de cada fase:
   ok         terminó sin errores
   error      encontró errores del código Go del alumno
   pendiente  no se ejecutó porque una fase anterior no quedó en "ok"
-  no_impl    el archivo del grupo todavía lanza NotImplementedError
-  fallo      el analizador del grupo lanzó una excepción (bug en Python)
+  no_impl    el analizador todavía lanza NotImplementedError
+  fallo      el analizador lanzó una excepción (bug en Python)
 """
 
 from __future__ import annotations
@@ -23,15 +23,15 @@ FASES = ("lex", "syn", "sem")
 ARCHIVO_DE_FASE = {"lex": "lexico.py", "syn": "sintactico.py", "sem": "semantico.py"}
 
 # Flask atiende cada petición en un hilo, pero los analizadores guardan estado
-# a nivel de módulo (`_errores` en sintactico.py, el parser de PLY, lo que el
-# grupo agregue en semantico.py). Sin este candado, dos análisis simultáneos
+# a nivel de módulo (`_errores` en sintactico.py, el parser de PLY, el estado de
+# semantico.py). Sin este candado, dos análisis simultáneos
 # —p. ej. dos pestañas en la presentación— mezclarían sus errores. Un análisis
 # dura milisegundos, así que atenderlos en fila no se nota.
 _candado = threading.Lock()
 
 
 def _ejecutar(fase: str, funcion, *args):
-    """Llama a la función del grupo y traduce excepciones a un estado de fase.
+    """Llama a la función de la fase y traduce excepciones a un estado de fase.
 
     Devuelve (estado, resultado, errores). `resultado` es None si no hubo salida.
     """
@@ -41,7 +41,7 @@ def _ejecutar(fase: str, funcion, *args):
         return "no_impl", None, []
     except Exception as exc:  # noqa: BLE001
         # Un bug en el analizador no debe tumbar la API: se muestra como un
-        # error más para que el grupo lo vea en la interfaz y en la consola.
+        # error más para que se vea en la interfaz y en la consola.
         traceback.print_exc()
         aviso = ErrorAnalisis(
             fase=fase,

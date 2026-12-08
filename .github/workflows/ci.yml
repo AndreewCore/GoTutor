@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 3.11 es la mínima que pide el README; 3.14 es la que usa el grupo.
+        # 3.11 es la mínima que pide el README; 3.14 es la de desarrollo.
         python: ["3.11", "3.14"]
     defaults:
       run:

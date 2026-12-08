@@ -1,6 +1,6 @@
 """Estructuras que comparten las tres fases y que el servidor envía al frontend.
 
-Este archivo es el CONTRATO entre el analizador (grupo) y la interfaz.
+Este archivo es el CONTRATO entre el analizador y la interfaz.
 No cambies los nombres de los campos: el frontend los lee tal cual.
 """
 

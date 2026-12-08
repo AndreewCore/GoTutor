@@ -2,7 +2,7 @@
 
 Uso (desde backend/):
     python probar_semantico.py ../algoritmos/algoritmo1.go
-    python probar_semantico.py ../algoritmos/algoritmo2.go --usuario Danilogb18
+    python probar_semantico.py ../algoritmos/algoritmo2.go --usuario <usuarioGit>
 
 Genera logs/semantico-<usuarioGit>-<dd-mm-aaaa>-<HHhMM>.txt con la tabla de
 símbolos y los errores semánticos, el log que pide la entrega del avance 3.

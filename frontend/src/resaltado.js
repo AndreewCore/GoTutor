@@ -2,7 +2,7 @@
  * Coloreado de sintaxis del editor.
  *
  * Este tokenizador es SOLO visual: corre en cada tecla y no reemplaza al
- * analizador léxico del grupo (que es el que llena la tabla de tokens).
+ * analizador léxico del backend (que es el que llena la tabla de tokens).
  */
 import {esc} from './util.js';
 
@@ -58,7 +58,7 @@ export function cat(t) {
 /**
  * Mapa "línea:columna" → categoría visual. Sirve para colorear la tabla de
  * tokens del analizador real con los mismos colores que el editor, sin
- * depender de cómo el grupo llame a sus tipos de token.
+ * depender de cómo se llamen los tipos de token del backend.
  */
 export function categoriasPorPosicion(code) {
   const m = new Map();

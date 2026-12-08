@@ -1,11 +1,15 @@
-"""Validación de ';' entre sentencias (sintactico._validar_separador).
+"""Punto y coma: inserción automática (punto_y_coma.py) y separador entre sentencias.
 
-GoTutor no inserta ';' como Go, pero exige un ';' o un salto de línea entre
-dos sentencias seguidas: `x := 1 y := 2` en una misma línea es un error.
+Como Go, el lexer inserta ';' al final de una línea que termina en un
+identificador, un literal, return/break/continue/fallthrough, ++, -- o un
+cierre ), ] o }. El sintáctico exige un ';' entre dos sentencias, así que
+`x := 1 y := 2` en una misma línea es un error.
 """
 
 import unittest
 
+from analizador.lexico import analizar_lexico
+from analizador.punto_y_coma import VALOR_AUTOMATICO
 from analizador.sintactico import analizar_sintactico
 
 
@@ -13,6 +17,75 @@ def _errores(cuerpo: str) -> list:
     """Analiza `cuerpo` dentro de `func main` y devuelve los errores."""
     codigo = f"package main\nfunc main() {{\n{cuerpo}\n}}\n"
     return analizar_sintactico(codigo)[1]
+
+
+def _con_insertados(codigo: str) -> list[str]:
+    """Valores de los tokens de `codigo`, con ';' donde el lexer lo insertó."""
+    return [";" if t.valor == VALOR_AUTOMATICO else t.valor for t in analizar_lexico(codigo)[0]]
+
+
+class PruebasInsercion(unittest.TestCase):
+    """Dónde inserta ';' el lexer (spec §Semicolons, regla 1)."""
+
+    def test_tras_los_tokens_que_cierran_linea(self):
+        for linea in ("x", "int", "true", "1", "1.5", "2i", "'a'", '"s"', "`s`",
+                      "return", "break", "continue", "fallthrough",
+                      "x++", "x--", "f()", "a[0]", "{}"):
+            self.assertEqual(_con_insertados(f"{linea}\ny")[-3], ";", linea)
+
+    def test_no_tras_operadores_comas_ni_aperturas(self):
+        for linea in ("x +", "x,", "f(", "a[", "{", "x :=", "else", "x ="):
+            self.assertNotIn(";", _con_insertados(f"{linea}\ny")[:-1], linea)
+
+    def test_al_final_del_archivo(self):
+        self.assertEqual(_con_insertados("x := 1"), ["x", ":=", "1", ";"])
+
+    def test_comentarios_cuentan_como_salto_de_linea(self):
+        self.assertEqual(_con_insertados("a // c\nb"), ["a", ";", "b", ";"])
+        self.assertEqual(_con_insertados("a /* c\n */ b"), ["a", ";", "b", ";"])
+        self.assertEqual(_con_insertados("a /* c */ b"), ["a", "b", ";"])
+
+    def test_cadena_cruda_de_varias_lineas(self):
+        self.assertEqual(_con_insertados("s := `a\nb`\nt"), ["s", ":=", "`a\nb`", ";", "t", ";"])
+
+    def test_posicion_y_valor(self):
+        toks, _ = analizar_lexico("x := 10\ny")
+        auto = toks[3]
+        self.assertEqual((auto.tipo, auto.valor, auto.linea, auto.columna),
+                         ("PUNTO_COMA", VALOR_AUTOMATICO, 1, 8))
+
+
+class PruebasGramaticaConInsercion(unittest.TestCase):
+    """Construcciones que dependen del ';' insertado."""
+
+    def test_return_sin_valor_no_toma_la_linea_siguiente(self):
+        codigo = "package main\nfunc f() {\nreturn\nf()\n}\n"
+        self.assertEqual(analizar_sintactico(codigo)[1], [])
+
+    def test_linea_incompleta(self):
+        errores = _errores("x := 1\nif x > 0\n{\n}")
+        self.assertIn("quedó incompleta", errores[0].mensaje)
+        self.assertEqual(errores[0].linea, 4)
+
+    def test_else_en_otra_linea_es_error(self):
+        self.assertNotEqual(_errores("x := 1\nif x > 0 {\n}\nelse {\n}"), [])
+
+    def test_literal_de_varias_lineas_con_coma_final(self):
+        self.assertEqual(_errores("l := []int{\n1,\n2,\n}\nm := map[string]int{\n\"a\": 1,\n}"), [])
+
+    def test_literal_de_varias_lineas_sin_coma_final(self):
+        self.assertNotEqual(_errores("l := []int{\n1,\n2\n}"), [])
+
+    def test_argumentos_de_varias_lineas(self):
+        self.assertEqual(_errores("fmt.Println(\n1,\n2,\n)"), [])
+
+    def test_struct_con_campos_en_lineas(self):
+        codigo = "package main\ntype P struct {\nnombre string\nedad int\n}\ntype Q struct { a int; b int }\n"
+        self.assertEqual(analizar_sintactico(codigo)[1], [])
+
+    def test_package_e_import_en_una_linea(self):
+        codigo = 'package main; import "fmt"; func main() { fmt.Println(1) }'
+        self.assertEqual(analizar_sintactico(codigo)[1], [])
 
 
 class PruebasPuntoYComa(unittest.TestCase):

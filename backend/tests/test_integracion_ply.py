@@ -6,7 +6,7 @@ comprueba que construir_lexer, el conteo de líneas, columna(), _tiene_reglas y
 la detección de errores funcionan con PLY y no solo con dobles de prueba.
 
 Solo corre mientras lexico.py y sintactico.py sigan siendo plantillas: en
-cuanto el grupo escriba sus reglas, las de aquí chocarían con las suyas, y las
+cuanto existan reglas reales, las de aquí chocarían con las suyas, y las
 pruebas de test_ejemplos.py pasan a cubrir la integración real.
 """
 
@@ -77,7 +77,7 @@ VALIDO = "package main\n\nfunc main() {\n}\n"
 
 
 def _es_plantilla() -> bool:
-    """Indica si el grupo aún no escribió reglas en lexico.py ni sintactico.py."""
+    """Indica si aún no hay reglas en lexico.py ni sintactico.py."""
     return not lexico.tokens and not sintactico._tiene_reglas()
 
 
