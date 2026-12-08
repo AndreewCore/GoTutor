@@ -32,17 +32,26 @@ Tipo `error` (Tabla 9): lo que no se modela tiene ese tipo, y las reglas no
 se aplican a una expresión de tipo `error`. Así no hay mensajes en cascada ni
 errores falsos por lo que está fuera del alcance.
 
-No considerado (fuera de la Tabla 11)
--------------------------------------
+Validaciones agregadas después de la sustentación (v0.3.1)
+---------------------------------------------------------
+Están en el último bloque del archivo; las reglas de la Tabla 11 no cambian.
+  - Llamadas a funciones: cantidad y tipo de los argumentos contra la firma.
+  - Asignación compuesta (`+=`, `-=`) con las reglas de `+` y `-`, e
+    incremento (`x++`) solo sobre números.
+  - Constantes: no se les asigna ni se incrementan.
+  - Variables locales y paquetes importados que nunca se usan.
+  - Funciones usadas antes de su declaración: permitido, como en Go.
+  - Constantes enteras sin tipo: `var x float64 = 0` y `x * 2` con x float64
+    son válidos, como en Go.
+
+No considerado
+--------------
   - Conversión explícita `float64(x)` / `int(x)`: no está en la gramática y
     no se valida. La regla de Conversión solo detecta el int→float64 implícito.
   - Structs, campos y métodos: `ana.edad` y `ana.Nombre()` tienen tipo `error`.
   - Llamadas a paquetes (`fmt.Println`): tipo `error`, no se revisan.
-  - Argumentos de una llamada contra los parámetros de la función.
-  - Asignación compuesta (`+=`) e incremento (`x++`).
-  - Variables declaradas y nunca usadas, constantes inmutables.
-  - Funciones usadas antes de su declaración (Go lo permite; aquí no).
-  - Literales sin tipo: `var x float64 = 0` es un error; se escribe `0.0`.
+  - Variables sin usar: `x += 1` y `x++` cuentan como uso de x (Go no las
+    cuenta), y las variables globales sin usar no se reportan (Go tampoco).
 """
 
 from __future__ import annotations
@@ -70,6 +79,12 @@ class Analizador:
         self.funcion: tuple[str, list[str]] | None = None
         # Tipos de retorno de cada función declarada, para el tipo de una llamada.
         self.firmas: dict[str, list[str]] = {}
+        # Tipos de los parámetros de cada función, para revisar los argumentos.
+        self.parametros: dict[str, list[str]] = {}
+        # FuncDecl ya declarados antes del recorrido (se pueden llamar antes de su declaración).
+        self.predeclaradas: set[int] = set()
+        # Variables y paquetes con el nodo que los declara: al final se reportan los que no se usaron.
+        self.declaraciones: list[tuple[Simbolo, Nodo]] = []
         # Tabla de símbolos (SamuelEcheverria).
         self.ambito = Ambito("global")
         self.simbolos: list[Simbolo] = []
@@ -79,7 +94,13 @@ def analizar_semantico(ast: Nodo, codigo: str) -> tuple[list[Simbolo], list[Erro
     """Revisa el significado del programa y devuelve la tabla de símbolos y los errores."""
     az = Analizador(codigo)
     for hijo in ast.hijos:
+        if hijo.tipo == "FuncDecl":
+            declarar_funcion(az, hijo)
+    for hijo in ast.hijos:
         visitar(az, hijo)
+    sin_usar(az)
+    # Los de "sin usar" se reportan al final del recorrido; se ordenan para leerlos en orden del código.
+    az.errores.sort(key=lambda e: (e.linea, e.columna))
     return az.simbolos, az.errores
 
 
@@ -122,15 +143,19 @@ def nombre_tipo(nodo: Nodo) -> str:
     return nodo.dato
 
 
-def asignar(az: Analizador, nodo: Nodo, nombre: str, esperado: str, recibido: str) -> None:
+def asignar(az: Analizador, nodo: Nodo, nombre: str, esperado: str, recibido: str,
+            valor: Nodo | None = None) -> None:
     """Revisa que `recibido` se pueda guardar en `nombre` de tipo `esperado`.
 
     Se salta si alguno es ERROR. Primero `conversion` (para que int→float64
     dé un solo mensaje, el de Conversión) y, si no reportó, Asignación de tipo.
+    Con `valor`, una constante entera sin tipo se acepta en un float64.
     """
     # Un ERROR ya se reportó o no se modela: revisarlo daría un mensaje en cascada.
     if ERROR in (esperado, recibido):
         return
+    if valor is not None:
+        recibido = adaptar(az, valor, recibido, esperado)
     if conversion(az, nodo, esperado, recibido):
         return
     # Regla semántica (Tabla 11) — Asignación de tipo: el tipo del valor debe
@@ -154,9 +179,9 @@ def sem_VarDecl(az: Analizador, n: Nodo) -> None:
     # El valor se revisa antes de declarar: en `var x = x` la x de la derecha es la de afuera.
     recibido = visitar(az, valor) if valor else None
     if esperado and recibido:
-        asignar(az, n, n.dato, esperado, recibido)
+        asignar(az, n, n.dato, esperado, recibido, valor)
     # Sin tipo, Go lo deduce del valor.
-    declarar(az, n.dato, esperado or recibido, "Variable", n.linea)
+    declarar(az, n.dato, esperado or recibido, "Variable", n.linea, n)
 
 
 def _parametros(n: Nodo) -> list[Nodo]:
@@ -193,14 +218,24 @@ def sem_FuncDecl(az: Analizador, n: Nodo) -> None:
     dato = nombre. hijos: los Param (sueltos o dentro de un nodo Params), un
     Results opcional con los tipos de retorno y el Block del cuerpo al final.
     """
+    # Las de nivel superior ya se declararon antes del recorrido; las anidadas
+    # se declaran aquí, antes del cuerpo, para que puedan llamarse a sí mismas.
+    if id(n) not in az.predeclaradas:
+        declarar_funcion(az, n)
+    _recorrer_funcion(az, n, _resultados(n))
+
+
+def declarar_funcion(az: Analizador, n: Nodo) -> None:
+    """Agrega la FuncDecl `n` a la tabla con su firma, y guarda sus parámetros y retornos."""
     resultados = _resultados(n)
-    firma = f"func({', '.join(nombre_tipo(p.hijos[0]) for p in _parametros(n))})"
+    parametros = [nombre_tipo(p.hijos[0]) for p in _parametros(n)]
+    firma = f"func({', '.join(parametros)})"
     if resultados:
         firma += " " + tupla(resultados)
-    # Se declara antes del cuerpo para que la función pueda llamarse a sí misma.
     declarar(az, n.dato, firma, "Función", n.linea)
     az.firmas[n.dato] = resultados
-    _recorrer_funcion(az, n, resultados)
+    az.parametros[n.dato] = parametros
+    az.predeclaradas.add(id(n))
 
 
 def sem_MethodDecl(az: Analizador, n: Nodo) -> None:
@@ -215,6 +250,8 @@ def sem_ReturnStmt(az: Analizador, n: Nodo) -> None:
     if az.funcion is None or ERROR in recibidos:
         return
     nombre, esperados = az.funcion
+    if len(recibidos) == len(esperados):
+        recibidos = [adaptar(az, h, r, e) for h, r, e in zip(n.hijos, recibidos, esperados)]
     # `return g()` con g de varios retornos llega como una sola tupla "(T1, T2)".
     if recibidos == esperados or (len(recibidos) == 1 and recibidos[0] == tupla(esperados)):
         return
@@ -236,14 +273,13 @@ def sem_CallExpr(az: Analizador, n: Nodo) -> str:
     Devuelve el tipo de retorno de f: T, una tupla "(T1, T2)" o SIN_VALOR.
     Con prefijo (fmt.Println, ana.Mostrar) devuelve ERROR.
     """
-    # Los argumentos se visitan para revisar lo que usan, no contra los parámetros.
-    for argumento in n.hijos:
-        visitar(az, argumento)
+    argumentos = [visitar(az, argumento) for argumento in n.hijos]
     if "." in n.dato:
         identificador(az, n.dato.split(".")[0], n)
         return ERROR
     if identificador(az, n.dato, n) is None or n.dato not in az.firmas:
         return ERROR
+    argumentos_llamada(az, n, argumentos)
     return tupla(az.firmas[n.dato])
 
 
@@ -406,10 +442,13 @@ def sem_AssignStmt(az: Analizador, n: Nodo) -> None:
     ident, valor = n.hijos
     recibido = visitar(az, valor)
     simbolo = identificador(az, ident.dato, ident, usar=n.dato != "=")
-    if simbolo is None:
+    if simbolo is None or es_constante(az, n, simbolo):
         return
     if n.dato == "=":
-        asignar(az, n, ident.dato, simbolo.tipo, recibido)
+        asignar(az, n, ident.dato, simbolo.tipo, recibido, valor)
+    elif ERROR not in (simbolo.tipo, recibido):
+        # `x += v` es `x = x + v`: valen las reglas de `+` (o `-`) entre x y v.
+        operar(az, n, n.dato[0], simbolo.tipo, adaptar(az, valor, recibido, simbolo.tipo))
 
 
 def sem_ShortVarDecl(az: Analizador, n: Nodo) -> None:
@@ -420,14 +459,21 @@ def sem_ShortVarDecl(az: Analizador, n: Nodo) -> None:
     # `:=` es la única forma de declarar sin escribir el tipo: el tipo de x es
     # el del valor. Si el valor es ERROR, x queda con tipo ERROR y las reglas
     # no se aplican a sus usos (sin errores en cascada).
-    declarar(az, ident.dato, tipo or ERROR, "Variable", n.linea)
+    declarar(az, ident.dato, tipo or ERROR, "Variable", n.linea, ident)
 
 
 def sem_IncDecStmt(az: Analizador, n: Nodo) -> None:
-    """`x++` / `x--`; hijos [Ident]. Solo revisa que x exista."""
+    """`x++` / `x--`; hijos [Ident]. Revisa que x exista, no sea constante y sea un número."""
     ident = n.hijos[0]
     # x++ lee x para sumarle 1, así que cuenta como uso.
-    identificador(az, ident.dato, ident)
+    simbolo = identificador(az, ident.dato, ident)
+    if simbolo is None or es_constante(az, n, simbolo):
+        return
+    if simbolo.tipo not in (*NUMERICOS, ERROR):
+        reportar(az, "Operaciones permitidas", n,
+                 f"No se puede aplicar '{n.dato}' a '{ident.dato}', que es de tipo '{simbolo.tipo}'.",
+                 "Los operadores '++' y '--' solo se aplican a variables de tipo 'int' o 'float64'.",
+                 texto=ident.dato)
 
 
 def sem_ForStmt(az: Analizador, n: Nodo) -> None:
@@ -453,7 +499,7 @@ def sem_ForStmt(az: Analizador, n: Nodo) -> None:
         # Arreglos y slices dan (posición int, elemento); maps, (clave, valor). Otro tipo (int, string) queda en ERROR, no está en el alcance
         for var, tipo_var in ((clave, tipo_clave(tipo)), (valor, tipo_elemento(tipo))):
             if var.dato != "_":  # el identificador vacío descarta el valor
-                declarar(az, var.dato, tipo_var, "Variable", var.linea)
+                declarar(az, var.dato, tipo_var, "Variable", var.linea, var)
     else:  # "infinito"
         cuerpo = n.hijos[0]
     visitar(az, cuerpo)
@@ -470,7 +516,7 @@ def sem_CompositeLit(az: Analizador, n: Nodo) -> str:
         elemento = tipo_elemento(n.dato)
         for valor in n.hijos:
             # Cada valor se guarda en un elemento de tipo T: un 8 dentro de []float64 es el mismo int→float64 implícito que en `var x float64 = 8`.
-            conversion(az, valor, elemento, visitar(az, valor))
+            conversion(az, valor, elemento, adaptar(az, valor, visitar(az, valor), elemento))
         return n.dato
     for par in n.hijos:
         visitar(az, par.hijos[1])
@@ -526,10 +572,12 @@ def cerrar(az: Analizador) -> None:
         az.ambito = az.ambito.padre
 
 
-def declarar(az: Analizador, nombre: str, tipo: str, categoria: str, linea: int) -> Simbolo:
+def declarar(az: Analizador, nombre: str, tipo: str, categoria: str, linea: int,
+             nodo: Nodo | None = None) -> Simbolo:
     """Agrega `nombre` al ámbito actual y a `az.simbolos`, la tabla que muestra la interfaz.
 
     categoria: "Variable", "Constante", "Parámetro", "Función" o "Paquete".
+    Con `nodo`, el símbolo se revisa al final por si nunca se usó.
     """
     sim = Simbolo(
         nombre=nombre,
@@ -540,6 +588,8 @@ def declarar(az: Analizador, nombre: str, tipo: str, categoria: str, linea: int)
     )
     az.ambito.simbolos[nombre] = sim
     az.simbolos.append(sim)
+    if nodo is not None:
+        az.declaraciones.append((sim, nodo))
     return sim
 
 
@@ -593,7 +643,7 @@ def sem_ImportDecl(az: Analizador, n: Nodo) -> None:
     nombre_paquete = n.dato.strip('"')
     if "/" in nombre_paquete:
         nombre_paquete = nombre_paquete.rsplit("/", 1)[-1]
-    declarar(az, nombre_paquete, "paquete", "Paquete", n.linea)
+    declarar(az, nombre_paquete, "paquete", "Paquete", n.linea, n)
 
 
 def sem_Ident(az: Analizador, n: Nodo) -> str:
@@ -623,7 +673,7 @@ def sem_ArrayLit(az: Analizador, n: Nodo) -> str:
     for elem in n.hijos[1:]:
         tipo_item = visitar(az, elem)
         if tipo_item != ERROR and tipo_elem != ERROR:
-            asignar(az, elem, n.dato, tipo_elem, tipo_item)
+            asignar(az, elem, n.dato, tipo_elem, tipo_item, elem)
     return n.dato
 
 
@@ -663,7 +713,7 @@ def sem_SwitchStmt(az: Analizador, n: Nodo) -> None:
 
     for clausula in n.hijos[1:]:
         if clausula.dato == "case":
-            tipo_caso = visitar(az, clausula.hijos[0])
+            tipo_caso = adaptar(az, clausula.hijos[0], visitar(az, clausula.hijos[0]), tipo_switch)
             if tipo_switch != ERROR and tipo_caso != ERROR and tipo_switch != tipo_caso:
                 reportar(
                     az,
@@ -703,7 +753,17 @@ def sem_BinaryExpr(az: Analizador, n: Nodo) -> str:
     if izq == ERROR or der == ERROR:
         return ERROR
 
-    op = n.dato
+    # En `x * 2` con x float64, el 2 es una constante sin tipo y toma el tipo de x.
+    izq = adaptar(az, n.hijos[0], izq, der)
+    der = adaptar(az, n.hijos[1], der, izq)
+    return operar(az, n, n.dato, izq, der)
+
+
+def operar(az: Analizador, n: Nodo, op: str, izq: str, der: str) -> str:
+    """Aplica las reglas de `op` entre operandos de tipo `izq` y `der`; devuelve el tipo del resultado o ERROR.
+
+    La usan `a op b` y la asignación compuesta (`x += v` opera con '+').
+    """
 
     # 1. Operadores lógicos: requieren bool en ambos lados y devuelven bool
     if op in ("&&", "||"):
@@ -787,3 +847,94 @@ def sem_BinaryExpr(az: Analizador, n: Nodo) -> str:
     return ERROR
 
 # ===== FIN aporte: Samuel Echeverría (SamuelEcheverria) =====
+
+# ===== INICIO: validaciones posteriores a la sustentación (AndreewCore) =====
+# Lo que la Tabla 11 dejaba fuera: argumentos de llamadas, constantes
+# inmutables, declaraciones sin usar y constantes enteras sin tipo.
+
+def entera_sin_tipo(az: Analizador, nodo: Nodo) -> bool:
+    """True si `nodo` es una constante entera sin tipo: `2`, `-2`, `(2 * N)` o una `const N = 2`."""
+    if nodo.tipo == "BasicLit":
+        return tipo_literal(nodo.dato) == "int"
+    if nodo.tipo == "Ident":
+        # buscar() y no identificador(): mirar el símbolo no es un uso.
+        sim = buscar(az, nodo.dato)
+        return sim is not None and sim.categoria == "Constante" and sim.tipo == "int"
+    if nodo.tipo == "ParenExpr" or (nodo.tipo == "UnaryExpr" and nodo.dato in ("-", "+")):
+        return bool(nodo.hijos) and entera_sin_tipo(az, nodo.hijos[0])
+    if nodo.tipo == "BinaryExpr" and nodo.dato in ("+", "-", "*", "/", "%"):
+        return all(entera_sin_tipo(az, h) for h in nodo.hijos)
+    return False
+
+
+def adaptar(az: Analizador, valor: Nodo, recibido: str, esperado: str) -> str:
+    """Tipo que toma `valor` donde se espera `esperado`: float64 si es una constante entera sin tipo.
+
+    En Go `var x float64 = 0` es válido; la regla Conversión solo debe saltar
+    con valores que ya tienen tipo int (una variable, una llamada).
+    """
+    if recibido == "int" and esperado == "float64" and entera_sin_tipo(az, valor):
+        return "float64"
+    return recibido
+
+
+def es_constante(az: Analizador, n: Nodo, simbolo: Simbolo) -> bool:
+    """Regla Constantes: reporta y devuelve True si la sentencia `n` intenta cambiar una constante."""
+    if simbolo.categoria != "Constante":
+        return False
+    reportar(az, "Constantes", n,
+             f"No se puede cambiar el valor de la constante '{simbolo.nombre}'.",
+             f"Si el valor debe cambiar, declara '{simbolo.nombre}' con 'var' en vez de 'const'.",
+             texto=simbolo.nombre)
+    return True
+
+
+def argumentos_llamada(az: Analizador, n: Nodo, recibidos: list[str]) -> None:
+    """Regla Llamadas a funciones: los argumentos de `f(...)` coinciden en cantidad y tipo con sus parámetros."""
+    nombre = n.dato
+    esperados = az.parametros[nombre]
+    if ERROR in recibidos:
+        return
+    # `f(g())` con g de varios retornos pasa todos sus valores como argumentos.
+    if len(recibidos) == 1 and len(esperados) > 1 and recibidos[0] == tupla(esperados):
+        return
+    if len(recibidos) != len(esperados):
+        firma = ", ".join(esperados) or "sin parámetros"
+        reportar(az, "Llamadas a funciones", n,
+                 f"La función '{nombre}' espera {len(esperados)} argumento(s) ({firma}), "
+                 f"pero recibió {len(recibidos)}.",
+                 f"Pasa exactamente un valor por cada parámetro de '{nombre}'.")
+        return
+    for posicion, (arg, esperado, recibido) in enumerate(zip(n.hijos, esperados, recibidos), 1):
+        recibido = adaptar(az, arg, recibido, esperado)
+        if recibido == esperado:
+            continue
+        # Mismo criterio que `asignar`: la mezcla int/float64 es de la regla Conversión.
+        regla = "Conversión" if {esperado, recibido} == set(NUMERICOS) else "Llamadas a funciones"
+        # El argumento no guarda su columna; se señala el nombre de la función llamada.
+        reportar(az, regla, arg,
+                 f"El argumento {posicion} de '{nombre}' es de tipo '{recibido}', "
+                 f"pero el parámetro espera '{esperado}'.",
+                 f"Pasa un valor de tipo '{esperado}' en esa posición.", texto=f"{nombre}(")
+
+
+def sin_usar(az: Analizador) -> None:
+    """Regla Declaraciones sin usar: variables locales y paquetes importados que nunca se usan.
+
+    Go no compila un programa con ellas. Las variables globales sin usar sí
+    compilan, así que no se reportan.
+    """
+    for sim, nodo in az.declaraciones:
+        if sim.usos > 0:
+            continue
+        if sim.categoria == "Paquete":
+            reportar(az, "Declaraciones sin usar", nodo,
+                     f"El paquete '{sim.nombre}' se importa pero no se usa.",
+                     "Quita el import o usa el paquete.", texto=sim.nombre)
+        elif sim.ambito != "global":
+            reportar(az, "Declaraciones sin usar", nodo,
+                     f"La variable '{sim.nombre}' se declara pero nunca se usa.",
+                     f"Usa '{sim.nombre}' o quita su declaración; en un for range, "
+                     "cambia la variable que no necesitas por '_'.", texto=sim.nombre)
+
+# ===== FIN: validaciones posteriores a la sustentación (AndreewCore) =====
