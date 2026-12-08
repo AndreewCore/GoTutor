@@ -99,6 +99,40 @@ class PruebasTabla11(_ConReglas):
         self.assertSinErrores(en_main("var f float64 = 1\nfmt.Println(f)"))
 
 
+class PruebasTiposDerivados(_ConReglas):
+    """El tipo que el semántico deduce de índices, range y llamadas."""
+
+    def test_indice_de_un_map(self):
+        self.assertRegla(en_main('m := map[string]int{"a": 1}\nvar s string = m["a"]\nfmt.Println(s)'),
+                         "Asignación de tipo")
+
+    def test_range_sobre_map_y_slice(self):
+        # map[K]V da (K, V); un slice da (int, elemento).
+        self.assertRegla(en_main('m := map[string]int{"a": 1}\nfor k, v := range m {\n'
+                                 '\tvar s string = v\n\tfmt.Println(k, s)\n}'), "Asignación de tipo")
+        self.assertRegla(en_main("xs := []float64{1}\nfor i, v := range xs {\n"
+                                 "\tvar s string = i\n\tfmt.Println(v, s)\n}"), "Asignación de tipo")
+
+    def test_range_con_identificador_vacio(self):
+        self.assertSinErrores(en_main("xs := []int{1}\nfor _, v := range xs {\n\tfmt.Println(v)\n}"))
+
+    def test_entero_en_slice_de_float64(self):
+        self.assertSinErrores(en_main("xs := []float64{1, 2.5}\nfmt.Println(xs)"))
+
+    def test_funcion_sin_retorno_en_una_operacion(self):
+        self.assertRegla("func f() {}\n\n" + en_main("fmt.Println(f() + 1)"), "Operaciones permitidas")
+
+    def test_llamada_a_funcion_sin_declarar(self):
+        self.assertRegla(en_main("fmt.Println(g(1))"), "Identificadores")
+
+    def test_structs_y_metodos_sin_errores_falsos(self):
+        self.assertSinErrores('type P struct {\n\tn string\n}\n\nfunc (p P) Nombre() string { return p.n }\n\n'
+                              + en_main('var q P = P{n: "x"}\nfmt.Println(q.n, q.Nombre())'))
+
+    def test_incrementar_una_constante(self):
+        self.assertRegla("const N = 1\n\n" + en_main("N++\nfmt.Println(N)"), "Constantes")
+
+
 class PruebasTipoLiteral(unittest.TestCase):
     """Particiones del lexema: cadenas, bool, enteros por base y flotantes decimal/hex."""
 
@@ -156,6 +190,14 @@ class PruebasLimitacionesConocidas(_ConReglas):
     @unittest.expectedFailure
     def test_elementos_de_slice_y_map(self):
         self.assertRegla(en_main('s := []int{1, "b"}\nfmt.Println(s)'), "Asignación de tipo")
+
+    @unittest.expectedFailure
+    def test_negativo_de_un_string(self):
+        self.assertRegla(en_main('fmt.Println(-"a")'), "Operaciones permitidas")
+
+    @unittest.expectedFailure
+    def test_guardar_el_resultado_de_una_funcion_sin_retorno(self):
+        self.assertRegla("func f() {}\n\n" + en_main("x := f()\nfmt.Println(x)"), "Asignación de tipo")
 
     @unittest.expectedFailure
     def test_constante_flotante_exacta_en_int(self):

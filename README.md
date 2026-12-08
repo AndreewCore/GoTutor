@@ -84,10 +84,12 @@ Pruebas: `cd backend && python -m unittest -v`.
 - `test_api.py`, `test_contrato.py`, `test_concurrencia.py`, `test_bitacora.py`:
   API (con valores límite de tamaño), JSON que lee la interfaz, candado entre
   peticiones y logs.
+- `test_probar.py`: los scripts `probar_*.py` escriben solo el log de su fase
+  y devuelven 1 si una fase anterior tiene errores.
 - `test_ejemplos.py`: cada ejemplo de la vista Ejemplos debe fallar en la fase
   y línea que declara (necesita Node para leer `ejemplos.js`).
 
-Lo esperado es `OK (expected failures=4)`. Esas cuatro pruebas de
+Lo esperado es `OK (expected failures=6)`. Esas seis pruebas de
 `test_semantico.py` documentan diferencias conocidas con Go: si una empieza a
 pasar, unittest la reporta como *unexpected success* y hay que quitarle la marca.
 

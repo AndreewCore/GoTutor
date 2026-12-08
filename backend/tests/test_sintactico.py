@@ -200,6 +200,13 @@ class Errores(unittest.TestCase):
         e = en_main('fmt.Println("a"\nx := 2')[0]
         self.assertIn("La línea 4 quedó incompleta", e.mensaje)
 
+    def test_linea_que_termina_en_operador_o_coma(self):
+        # Sin ';' insertado: el error se ubica al final de la línea abierta.
+        for linea, final in (("x := 1 +", "'+'"), ("f(1,", "','")):
+            e = en_main(f"{linea}\n")[0]
+            self.assertEqual((e.linea, e.columna), (4, len(linea) + 1), linea)
+            self.assertIn(f"después de {final}", e.mensaje)
+
     def test_todos_los_errores_tienen_mensaje_y_sugerencia(self):
         for cuerpo in ("x := )", 'fmt.Println("a"\nx := 2', "x := 1 y := 2", "if x {"):
             for e in en_main(cuerpo):
