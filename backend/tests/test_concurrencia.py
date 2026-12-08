@@ -8,7 +8,7 @@ from unittest import mock
 import servicio
 from analizador.modelos import ErrorAnalisis, Token
 
-# Imita a un analizador del grupo que, como sintactico.py, junta sus errores en
+# Imita a un analizador que, como sintactico.py, junta sus errores en
 # una lista del módulo y la reinicia al empezar.
 _errores_globales = []
 

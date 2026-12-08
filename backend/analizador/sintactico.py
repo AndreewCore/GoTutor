@@ -1,74 +1,49 @@
 """Fase 2 — Análisis sintáctico de Go con PLY (ply.yacc).
 
->>> A CARGO DEL GRUPO <<<
-
 La API solo llama a `analizar_sintactico(codigo)`.
 
 Contrato (ver modelos.py):
     analizar_sintactico(codigo: str) -> tuple[Nodo | None, list[ErrorAnalisis]]
 
-El árbol que devuelvas es el que se dibuja en la interfaz y el que recibe
-semantico.py. Construye objetos `Nodo`, no tuplas:
-
-    def p_sentencia_if(p):
-        'sentencia_if : IF expresion bloque'
-        p[0] = Nodo("IfStmt", "", p.lineno(1), [p[2], p[3]])
+El árbol que se devuelve es el que se dibuja en la interfaz y el que recibe
+semantico.py: siempre objetos `Nodo`, no tuplas.
 
 La gramática es la de la sección 4 del documento del proyecto
-(Proyecto_LP_Parcial1_LosGogos_G3.pdf). Qué reglas le tocan a cada uno sale
-de la Tabla 11 (Asignación de reglas) más el reparto del avance 2. Lo que
+(Proyecto_LP_Parcial1_LosGogos_G3.pdf) con las reglas de la Tabla 11; lo que
 queda fuera está en "Casos fuera de la gramática", al final de este
 encabezado.
 
-Cómo se reparte este archivo
-----------------------------
-Igual que en lexico.py: cada integrante escribe SOLO dentro de su bloque
-INICIO/FIN. La "Estructura común" ya está hecha y compila sola, así que cada
-uno puede probar su parte sin esperar a los demás.
-
-PLY junta todas las funciones p_ que definen el mismo no terminal. Por eso
-cada integrante agrega sus alternativas a `sentencia`, `expresion` y `tipo`
-desde su propio bloque, con su propia función:
-
-    def p_sentencia_AndreewCore(p):
-        '''sentencia : declaracion_var
-                     | for_condicional'''
-        p[0] = p[1]
-
-Cuando dos integrantes aportan formas de la misma construcción (for y
-funciones), cada uno usa su propio no terminal (`for_condicional`,
-`for_clasico`, `func_con_retorno`...) en lugar de `sentencia_for` o
-`declaracion_func`: si dos escribieran `sentencia : sentencia_for`, PLY se
-detiene con "Duplicate rule". El árbol usa el mismo `Nodo` para todas
-(p. ej. "ForStmt", "FuncDecl"), así el semántico no ve la diferencia.
-
-Un no terminal que se usa pero nadie define rompe la construcción del parser
-("Symbol 'x' used, but not defined"): no dejen reglas a medias fuera de los
-comentarios.
+Organización
+------------
+PLY junta todas las funciones p_ que definen el mismo no terminal, así que
+`sentencia`, `expresion` y `tipo` reciben alternativas desde varias
+secciones. Las formas de una misma construcción (for y funciones) usan no
+terminales propios (`for_condicional`, `for_clasico`, `func_con_retorno`...)
+y comparten el mismo `Nodo` ("ForStmt", "FuncDecl"), así el semántico no ve
+la diferencia.
 
 Para ver los conflictos shift/reduce de la gramática, desde backend/:
     GOTUTOR_DEBUG_YACC=1 python probar_sintactico.py ../algoritmos/algoritmo1.go
 deja analizador/parser.out (ignorado por git) con los estados y conflictos.
 
-Casos fuera de la gramática (pendientes / limitaciones para la sustentación)
---------------------------------------------------------------------------
-El alcance es la Tabla 11 del documento más el reparto del avance 2 (ver
-CONTRIBUTING.md). Lo de la sección 4 que nadie tiene asignado no se
-implementa; se anota aquí para explicarlo en la sustentación.
+Casos fuera de la gramática (pendientes y limitaciones)
+------------------------------------------------------
+El alcance es la Tabla 11 del documento más lo que pedía el avance 2. Lo de
+la sección 4 que queda fuera se anota aquí.
 
   Se implementan aunque no estén en la sección 4 (el documento los necesita):
   - Programa, `package` e `import`: el documento no define la regla inicial.
-    Resuelto en la estructura común (solo `import "x"`, no `import ( ... )`).
+    Resuelto en la estructura base (solo `import "x"`, no `import ( ... )`).
   - Tipos compuestos en parámetros (`notas []float64`, `m map[string]int`):
-    la Tabla 9 los usa como tipos. Cada dueño de una estructura de datos
-    agrega su forma a `tipo`.
+    la Tabla 9 los usa como tipos. Cada estructura de datos agrega su forma
+    a `tipo`.
   - Structs y métodos: la entrega pide clases, propiedades y métodos y el
-    documento no los define (AndreewCore).
+    documento no los define.
   - `var total = 10` (var sin tipo): la Tabla 11 solo asigna la variable con
-    tipo, pero la sección 4 la incluye en `declaracion_var` (AndreewCore).
+    tipo, pero la sección 4 la incluye en `declaracion_var`.
 
   Fuera del alcance (están en la sección 4 o en los algoritmos, pero no en
-  la Tabla 11 ni en el reparto):
+  la Tabla 11):
   - Conversión explícita `float64(x)`.
   - Asignar a un índice: `stock["lapiz"] += llegada`. `asignacion` solo
     admite un ID a la izquierda.
@@ -77,14 +52,13 @@ implementa; se anota aquí para explicarlo en la sustentación.
     devolver o pasar a otra función, no guardar. El ejemplo `ambitos` de la
     interfaz la usa y por eso falla en test_ejemplos.py.
 
+  Punto y coma: el lexer los inserta al final de línea (punto_y_coma.py).
+  Cada ';' es una sentencia vacía (`sentencia : PUNTO_COMA`) y
+  `_validar_separador` exige uno entre dos sentencias, así que
+  `x := 1 y := 2` es un error y `{ x := 1 }` no necesita ';' antes de '}'.
+  `package`, `import` y los campos de un struct sí lo piden en la regla.
+
   Limitaciones aceptadas:
-  - Sin inserción automática de ';': los saltos de línea se ignoran y ';' es
-    opcional (`sentencia : PUNTO_COMA`). Para no aceptar `x := 1 y := 2`,
-    que Go rechaza, `p_sentencias` exige un ';' o un salto de línea entre
-    dos sentencias seguidas (`_validar_separador`).
-  - Sin coma final en literales de varias líneas (`lista_valores`).
-  - Por lo mismo, `return` sin valor seguido de una línea que empieza con
-    un ID se lee como `return x` (conflicto shift/reduce esperado).
   - `range` solo sobre un ID; `case` debe tener al menos una sentencia.
   - Las funciones son sentencias (así lo define el documento), así que el
     parser acepta funciones dentro de funciones; Go no.
@@ -99,6 +73,7 @@ from functools import cache
 import ply.yacc as yacc
 
 from .lexico import construir_lexer, tokens  # noqa: F401 (yacc lee `tokens` de este módulo)
+from .punto_y_coma import es_automatico
 from .modelos import ErrorAnalisis, Nodo, columna
 
 # Los errores de la ejecución actual. analizar_sintactico los reinicia; es
@@ -111,22 +86,22 @@ start = "programa"
 
 
 # ===========================================================================
-# Estructura común (preparada antes del reparto; compila sin los aportes)
+# Estructura base
 # ===========================================================================
-# Reglas que usan los tres bloques: programa, bloque, sentencias, tipos
+# Reglas que usan todas las secciones: programa, bloque, sentencias, tipos
 # primitivos, operandos simples, llamadas, parámetros, return y errores.
 
 def p_programa(p):
-    """programa : PACKAGE ID importaciones sentencias
-                | PACKAGE ID importaciones"""
-    hijos = [Nodo("PackageClause", p[2], p.lineno(1)), *p[3]]
-    if len(p) == 5:
-        hijos += p[4]
+    """programa : PACKAGE ID PUNTO_COMA importaciones sentencias
+                | PACKAGE ID PUNTO_COMA importaciones"""
+    hijos = [Nodo("PackageClause", p[2], p.lineno(1)), *p[4]]
+    if len(p) == 6:
+        hijos += p[5]
     p[0] = Nodo("Program", "", p.lineno(1), hijos)
 
 
 def p_importaciones(p):
-    """importaciones : importaciones IMPORT CADENA
+    """importaciones : importaciones IMPORT CADENA PUNTO_COMA
                      | empty"""
     if len(p) == 2:
         p[0] = []
@@ -154,11 +129,11 @@ def _es_error(nodo) -> bool:
 def _validar_separador(inicio: int) -> None:
     """Exige ';' o salto de línea antes de la sentencia que empieza en `inicio`.
 
-    Go separa las sentencias con ';', que inserta solo al final de cada línea.
-    GoTutor no hace esa inserción, así que basta con mirar el token anterior:
-    si está en la misma línea y no es ';', faltó el separador (`x := 1 y := 2`).
-    El primer token de una sentencia se cuenta siempre desde `sentencias`, por
-    eso después de '{' o de ':' en un `case` nunca se llega aquí.
+    Go separa las sentencias con ';', escrito o insertado por el lexer al
+    final de la línea (punto_y_coma.py). Si el token anterior a la sentencia
+    no es ';', faltó el separador (`x := 1 y := 2`). La primera sentencia de
+    un bloque no pasa por aquí, por eso después de '{' o de ':' en un `case`
+    no se exige.
     """
     if _memoria is None:
         return
@@ -166,8 +141,7 @@ def _validar_separador(inicio: int) -> None:
     if indice is None or indice == 0:
         return
     actual, anterior = _memoria.tokens[indice], _memoria.tokens[indice - 1]
-    if (actual.type == "PUNTO_COMA" or anterior.type == "PUNTO_COMA"
-            or anterior.lineno < actual.lineno):
+    if actual.type == "PUNTO_COMA" or anterior.type == "PUNTO_COMA":
         return
     # Si la línea ya tiene un error, el que falte ';' es casi seguro efecto suyo.
     if any(e.linea in (anterior.lineno, actual.lineno) for e in _errores):
@@ -195,8 +169,9 @@ def p_sentencia_comun(p):
 
 def p_sentencia_vacia(p):
     """sentencia : PUNTO_COMA"""
-    # ';' es opcional en GoTutor (no hay inserción automática): un ';' escrito
-    # a mano es una sentencia vacía, y así ninguna regla tiene que pedirlo.
+    # El ';' que separa sentencias (escrito o insertado por punto_y_coma.py)
+    # se lee como sentencia vacía: así un ';' antes de '}' no necesita regla
+    # propia y `_validar_separador` comprueba que esté entre dos sentencias.
     p[0] = None
 
 
@@ -258,7 +233,9 @@ def p_llamada(p):
 
 def p_argumentos(p):
     """argumentos : lista_valores
+                  | lista_valores COMA
                   | empty"""
+    # La coma final permite cerrar el ')' en otra línea sin que se inserte ';'.
     p[0] = p[1] or []
 
 
@@ -268,8 +245,17 @@ def p_lista_valores(p):
     p[0] = [p[1]] if len(p) == 2 else p[1] + [p[3]]
 
 
+def p_valores_literal(p):
+    """valores_literal : lista_valores
+                       | lista_valores COMA"""
+    # Elementos de un literal compuesto. Con varias líneas, Go exige coma
+    # tras el último para que no se inserte ';' antes de la '}'.
+    p[0] = p[1]
+
+
 def p_parametros(p):
     """parametros : lista_parametros
+                  | lista_parametros COMA
                   | empty"""
     p[0] = p[1] or []
 
@@ -289,10 +275,9 @@ def p_sentencia_return(p):
     """sentencia_return : RETURN lista_valores
                         | RETURN"""
     # Común a las tres funciones (sin retorno, uno y varios); que la
-    # cantidad coincida con la firma lo revisa el semántico.
-    # Conflicto shift/reduce esperado: sin ';' automático, `return` seguido
-    # de una línea que empieza con ID se lee como `return x`. PLY elige
-    # shift, que es lo correcto; solo afecta a código muerto tras el return.
+    # cantidad coincida con la firma lo revisa el semántico. Tras `return`
+    # sin valor, el salto de línea inserta ';', así que la línea siguiente
+    # nunca se toma como su valor.
     p[0] = Nodo("ReturnStmt", "", p.lineno(1), p[2] if len(p) == 3 else [])
 
 
@@ -304,9 +289,9 @@ def p_empty(p):
 class _LexerConMemoria:
     """Envuelve el lexer de PLY para recordar el token anterior al actual.
 
-    p_error lo necesita para ubicar el error donde está de verdad: sin ';'
-    automático, falta algo al final de una línea pero el token inesperado es
-    el primero de la línea siguiente.
+    p_error lo necesita para ubicar el error donde está de verdad: cuando
+    falta algo al final de una línea, el token inesperado es el primero de la
+    línea siguiente.
     """
 
     def __init__(self, lexer):
@@ -363,6 +348,20 @@ def p_error(p):
         return
 
     codigo = p.lexer.lexdata
+    if es_automatico(p) and anterior is not None:
+        # El salto de línea insertó un ';' donde la instrucción seguía abierta
+        # (`if x` sin '{', `fmt.Println("a"` sin ')').
+        _errores.append(ErrorAnalisis(
+            fase="syn",
+            linea=p.lineno,
+            columna=columna(codigo, p.lexpos),
+            mensaje=f"La línea {p.lineno} quedó incompleta: termina después de "
+                    f"'{anterior.value}' y la instrucción no está completa.",
+            sugerencia="Completa la instrucción en esta línea (puede faltar un ')', una '{' "
+                       "o un valor). Si sigue en la línea siguiente, termina esta con un "
+                       "operador o una coma.",
+        ))
+        return
     # Una línea que termina en ';', '{' o '}' ya está cerrada: ahí el problema
     # sí es el token nuevo.
     if (anterior is not None and anterior.lineno < p.lineno
@@ -395,20 +394,22 @@ def _fin_de(tok) -> int:
     return columna(_memoria.lexer.lexdata, tok.lexpos + len(str(tok.value)))
 
 
-# ===== INICIO aporte: Paúl Rodríguez (AndreewCore) =====
-# Reglas asignadas (Tabla 11 del documento):
+# ===========================================================================
+# Variables, for condicional e infinito, map, funciones, structs y métodos
+# ===========================================================================
+# Tabla 11:
 #   - Variable con tipo: `var edad int`, `var nombre string = "Ana"`
 #     (y sin tipo, `var total = 10`, porque la sección 4 la incluye)
 #   - Sentencia for condicional: `for total < 100 { ... }`
 #   - Estructura de datos: map  `map[string]int{"Ana": 20}`
 #   - Funciones con retorno: `func suma(a int, b int) int { ... }`
-# Además (reparto del avance 2):
+# Avance 2:
 #   - Impresión e ingreso de datos: `fmt.Println(...)`, `fmt.Scan(&x)`
 #   - Acceso por índice: `numeros[0]`, `edades["Ana"]`
 #   - for infinito: `for { ... }`
 #   - Clases: struct (propiedades) y métodos con receptor
 
-def p_sentencia_AndreewCore(p):
+def p_sentencia_declaraciones(p):
     """sentencia : declaracion_var
                  | for_condicional
                  | for_infinito
@@ -458,7 +459,7 @@ def p_for_infinito(p):
 
 # --- Paso 3: map ------------------------------------------------------------
 
-def p_expresion_AndreewCore(p):
+def p_expresion_acceso(p):
     """expresion : mapa
                  | acceso_indice
                  | selector"""
@@ -466,7 +467,7 @@ def p_expresion_AndreewCore(p):
 
 
 def p_mapa(p):
-    """mapa : MAP CORCHETE_IZQ tipo CORCHETE_DER tipo LLAVE_IZQ lista_pares LLAVE_DER
+    """mapa : MAP CORCHETE_IZQ tipo CORCHETE_DER tipo LLAVE_IZQ pares_literal LLAVE_DER
             | MAP CORCHETE_IZQ tipo CORCHETE_DER tipo LLAVE_IZQ LLAVE_DER"""
     pares = p[7] if len(p) == 9 else []
     p[0] = Nodo("MapLit", "", p.lineno(1), [p[3], p[5], *pares])
@@ -476,6 +477,13 @@ def p_lista_pares(p):
     """lista_pares : par
                    | lista_pares COMA par"""
     p[0] = [p[1]] if len(p) == 2 else p[1] + [p[3]]
+
+
+def p_pares_literal(p):
+    """pares_literal : lista_pares
+                     | lista_pares COMA"""
+    # Coma final opcional, como en valores_literal.
+    p[0] = p[1]
 
 
 def p_par(p):
@@ -523,14 +531,16 @@ def p_acceso_indice(p):
 # --- Paso 7: structs (propiedades) y métodos ---------------------------------
 
 def p_declaracion_struct(p):
-    """declaracion_struct : TYPE ID STRUCT LLAVE_IZQ campos LLAVE_DER"""
+    """declaracion_struct : TYPE ID STRUCT LLAVE_IZQ campos LLAVE_DER
+                          | TYPE ID STRUCT LLAVE_IZQ campos PUNTO_COMA LLAVE_DER"""
     p[0] = Nodo("StructDecl", p[2], p.lineno(1), p[5])
 
 
 def p_campos(p):
     """campos : campo
-              | campos campo"""
-    p[0] = [p[1]] if len(p) == 2 else p[1] + [p[2]]
+              | campos PUNTO_COMA campo"""
+    # Cada campo va en su línea (el salto inserta ';') o separado con ';'.
+    p[0] = [p[1]] if len(p) == 2 else p[1] + [p[3]]
 
 
 def p_campo(p):
@@ -557,37 +567,37 @@ def p_selector(p):
 
 
 def p_literal_struct(p):
-    """literal_struct : ID LLAVE_IZQ lista_pares LLAVE_DER
+    """literal_struct : ID LLAVE_IZQ pares_literal LLAVE_DER
                       | ID LLAVE_IZQ LLAVE_DER"""
     # Solo se usa tras `var x T =`; como expresión general chocaría con `for x {`.
     pares = p[3] if len(p) == 5 else []
     p[0] = Nodo("CompositeLit", p[1], p.lineno(1), pares)
 
 
-# ===== FIN aporte: Paúl Rodríguez (AndreewCore) =====
 
 
-# ===== INICIO aporte: Danilo García (Danilogb18) =====
-# Reglas asignadas (Tabla 11 del documento):
+# ===========================================================================
+# Asignaciones, slices, for clásico y range, funciones con varios retornos
+# ===========================================================================
+# Tabla 11:
 #   - Variable de asignación compuesta: `x += 2` (y la asignación simple `x = 8`)
 #   - Estructura de datos: slice  `[]int{4, 5, 6}`
 #   - Sentencia for range: `for i, v := range numeros { ... }`
 #   - Funciones con múltiple retorno: `func dividir(...) (float64, bool) { ... }`
-# Además (reparto del avance 2):
+# Avance 2:
 #   - Expresiones booleanas
 #   - Declaración corta `x := 5`
 #   - for clásico: `for i := 0; i < 10; i++ { ... }`
 #   - Incremento y decremento: `x++`, `x--`
-#
 
-def p_sentencia_Danilogb18(p):
+def p_sentencia_asignaciones(p):
     """sentencia : asignacion
                  | declaracion_corta
                  | incremento
                  | for_clasico
                  | for_range
                  | func_varios_retornos"""
-    # Agrega mis construcciones a la lista de sentencias válidas. Cada una ya construye su propio Nodo, así que solo se pasa hacia arriba.
+    # Cada construcción ya arma su propio Nodo; solo se pasa hacia arriba.
     p[0] = p[1]
 
 
@@ -640,8 +650,8 @@ def p_expresion_slice(p):
 
 
 def p_slice(p):
-    """slice : CORCHETE_IZQ CORCHETE_DER tipo LLAVE_IZQ lista_valores LLAVE_DER"""
-    # Literal de slice `[]float64{8.5, 9.0}`. A diferencia del arreglo, los corchetes van vacíos (sin tamaño). `lista_valores` es de la estructura común.
+    """slice : CORCHETE_IZQ CORCHETE_DER tipo LLAVE_IZQ valores_literal LLAVE_DER"""
+    # Literal de slice `[]float64{8.5, 9.0}`. A diferencia del arreglo, los corchetes van vacíos (sin tamaño). `lista_valores` es de la estructura base.
     p[0] = Nodo("CompositeLit", "[]" + p[3].dato, p.lineno(1), p[5])
 
 
@@ -703,30 +713,24 @@ def p_func_varios_retornos(p):
 def p_lista_tipos(p):
     """lista_tipos : tipo
                    | lista_tipos COMA tipo"""
-    # Tipos de retorno separados por coma: `(float64, float64, bool)`. Recursiva por la izquierda, igual que lista_valores de la estructura común.
+    # Tipos de retorno separados por coma: `(float64, float64, bool)`. Recursiva por la izquierda, igual que lista_valores de la estructura base.
     p[0] = [p[1]] if len(p) == 2 else p[1] + [p[3]]
 
-# ===== FIN aporte: Danilo García (Danilogb18) =====
 
 
-# ===== INICIO aporte: Samuel Echeverría (SamuelEcheverria) =====
-# Reglas asignadas (Tabla 11 del documento):
+# ===========================================================================
+# Constantes, arreglos, if, switch, funciones sin retorno y aritmética
+# ===========================================================================
+# Tabla 11:
 #   - Variable declaración de constante: `const PI = 3.14`
 #   - Estructura de datos: arreglo  `[3]int{1, 2, 3}`
 #   - Sentencia if / else if / else
 #   - Funciones sin retorno: `func saludar() { ... }`
-# Además (reparto del avance 2):
+# Avance 2:
 #   - Expresiones aritméticas
 #   - switch / case / default
-#
-# Tokens que usan `%prec` en sus reglas (p. ej. "UMINUS" para el '-' unario).
-# Se agregan a la precedencia al final del archivo; PLY no construye el
-# parser si un nombre está en la precedencia y ninguna regla lo usa, por eso
-# la lista empieza vacía.
-precedencia_SamuelEcheverria: list[str] = ["UMINUS"]
 
-
-def p_sentencia_SamuelEcheverria(p):
+def p_sentencia_control(p):
     """sentencia : declaracion_const
                  | sentencia_if
                  | func_sin_retorno
@@ -734,7 +738,7 @@ def p_sentencia_SamuelEcheverria(p):
     p[0] = p[1]
 
 
-def p_expresion_SamuelEcheverria(p):
+def p_expresion_aritmetica(p):
     """expresion : arreglo
                  | expresion MAS expresion
                  | expresion MENOS expresion
@@ -750,7 +754,7 @@ def p_expresion_SamuelEcheverria(p):
         p[0] = Nodo("BinaryExpr", p[2], p.lineno(2), [p[1], p[3]])
 
 
-def p_tipo_SamuelEcheverria(p):
+def p_tipo_arreglo(p):
     """tipo : CORCHETE_IZQ ENTERO CORCHETE_DER tipo"""
     p[0] = Nodo("Type", f"[{p[2]}]{p[4].dato}", p.lineno(1), [p[4]])
 
@@ -761,11 +765,11 @@ def p_declaracion_const(p):
 
 
 def p_arreglo(p):
-    """arreglo : CORCHETE_IZQ ENTERO CORCHETE_DER tipo LLAVE_IZQ lista_valores LLAVE_DER"""
+    """arreglo : CORCHETE_IZQ ENTERO CORCHETE_DER tipo LLAVE_IZQ valores_literal LLAVE_DER"""
     p[0] = Nodo("ArrayLit", f"[{p[2]}]{p[4].dato}", p.lineno(1), [p[4], *p[6]])
 
 
-def p_if_SamuelEcheverria(p):
+def p_sentencia_if(p):
     """sentencia_if : IF expresion bloque
                     | IF expresion bloque ELSE bloque
                     | IF expresion bloque ELSE sentencia_if"""
@@ -797,27 +801,24 @@ def p_caso(p):
     else:
         p[0] = Nodo("CaseClause", "default", p.lineno(1), p[3])
 
-# ===== FIN aporte: Samuel Echeverría (SamuelEcheverria) =====
 
 
 # ---------------------------------------------------------------------------
 # Precedencia de operadores (Tabla 8 del documento, de menor a mayor)
 # ---------------------------------------------------------------------------
-# PLY acepta en la precedencia tokens que aún ninguna regla usa, así que los
-# operadores de todos van desde ya; solo los nombres inventados para %prec
-# (como UMINUS) esperan a que exista su regla.
+# UMINUS no es un token: es el nombre que usa `%prec` en el '-' unario.
 precedence = (
     ("left", "OR"),
     ("left", "AND"),
     ("left", "IGUAL", "DISTINTO", "MENOR", "MAYOR", "MENOR_IGUAL", "MAYOR_IGUAL"),
     ("left", "MAS", "MENOS"),
     ("left", "POR", "DIVIDIDO", "MODULO"),
-    ("right", "NOT", *precedencia_SamuelEcheverria),
+    ("right", "NOT", "UMINUS"),
 )
 
 
 def _tiene_reglas() -> bool:
-    """Indica si el grupo ya escribió alguna regla de gramática."""
+    """Indica si el módulo define alguna regla de gramática."""
     modulo = sys.modules[__name__]
     return any(nombre.startswith("p_") and nombre != "p_error" for nombre in vars(modulo))
 
@@ -834,6 +835,21 @@ def analizar_sintactico(codigo: str) -> tuple[Nodo | None, list[ErrorAnalisis]]:
     return ast, list(_errores)
 
 
+class _AvisosYacc(yacc.PlyLogger):
+    """Logger de yacc que calla los avisos de tokens sin usar.
+
+    El lexer reconoce todo el léxico de Go (canales, runas, operadores de
+    bits...) aunque la gramática todavía no los use; esos avisos saldrían en
+    cada arranque y taparían los que importan, como los conflictos.
+    """
+
+    def warning(self, msg, *args, **kwargs):
+        """Reenvía el aviso salvo que hable de tokens definidos y sin usar."""
+        if msg.startswith(("Token %r defined, but not used", "There are %d unused tokens")):
+            return
+        super().warning(msg, *args, **kwargs)
+
+
 @cache
 def _parser():
     """Construye el parser una sola vez por proceso.
@@ -846,4 +862,5 @@ def _parser():
     """
     depurar = os.environ.get("GOTUTOR_DEBUG_YACC") == "1"
     return yacc.yacc(module=sys.modules[__name__], write_tables=False, debug=depurar,
-                     debugfile="parser.out", outputdir=os.path.dirname(__file__))
+                     debugfile="parser.out", outputdir=os.path.dirname(__file__),
+                     errorlog=_AvisosYacc(sys.stderr))

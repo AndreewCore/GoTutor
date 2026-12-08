@@ -1,4 +1,4 @@
-"""Pruebas de la integración (API + orquestación), independientes del analizador del grupo.
+"""Pruebas de la integración (API + orquestación), independientes del analizador.
 
 Ejecutar desde backend/:  python -m unittest
 """
@@ -29,7 +29,7 @@ class PruebasServicio(unittest.TestCase):
         return servicio.analizar(CODIGO, "main.go", escribir_logs=False)
 
     def test_lexico_real_reconoce_el_programa(self):
-        """El léxico del grupo (avance 1) tokeniza un programa válido sin errores."""
+        """El léxico real tokeniza un programa válido sin errores."""
         r = self.analizar()
         self.assertEqual(r["fases"]["lex"]["estado"], "ok")
         self.assertEqual(r["tokens"][0]["tipo"], "PACKAGE")
@@ -62,7 +62,7 @@ class PruebasServicio(unittest.TestCase):
         self.assertEqual(r["ast"]["hijos"][0]["dato"], "main")
         self.assertEqual(r["simbolos"][0]["nombre"], "main")
 
-    def test_excepcion_del_grupo_se_reporta_como_fallo(self):
+    def test_excepcion_del_analizador_se_reporta_como_fallo(self):
         with mock.patch.object(servicio, "analizar_lexico", _lex_ok), \
              mock.patch.object(servicio, "analizar_sintactico", side_effect=KeyError("x")), \
              mock.patch("traceback.print_exc"):

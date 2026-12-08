@@ -9,24 +9,13 @@ Contrato (ver modelos.py):
     analizar_semantico(ast: Nodo, codigo: str)
         -> tuple[list[Simbolo], list[ErrorAnalisis]]
 
-Cómo se reparte este archivo
-----------------------------
-No hay estructura común: cada integrante escribe SOLO dentro de su bloque
-INICIO/FIN. Cada uno tiene sus dos reglas de la Tabla 11, una parte de la base
-del recorrido y el recorrido de los nodos que armó su gramática en el avance 2.
-
+Organización
+------------
 `visitar(az, nodo)` llama a la función `sem_<tipo del nodo>` (p. ej.
 `sem_VarDecl`) y devuelve el tipo de la expresión (Tabla 9), o None si es una
-sentencia. Un nodo sin función `sem_` se ignora, así que cada uno puede probar
-lo suyo aunque los demás no hayan terminado, una vez que esté la base:
-`Analizador`, `visitar` y `reportar` (AndreewCore), la tabla de símbolos
-(SamuelEcheverria) y los tipos (Danilogb18).
-
-Funciones que usan los demás (no cambien su firma):
-    AndreewCore       visitar, reportar, asignar, nombre_tipo
-    Danilogb18        ERROR, SIN_VALOR, tipo_literal, tupla, tipo_elemento,
-                      tipo_clave, conversion, condicion
-    SamuelEcheverria  abrir, cerrar, declarar, buscar, identificador
+sentencia. Un nodo sin función `sem_` se ignora. El archivo va por secciones:
+recorrido y declaraciones, tipos y control, tabla de símbolos y operaciones,
+y las validaciones agregadas después de la sustentación.
 
 Tipo `error` (Tabla 9): lo que no se modela tiene ese tipo, y las reglas no
 se aplican a una expresión de tipo `error`. Así no hay mensajes en cascada ni
@@ -34,7 +23,7 @@ errores falsos por lo que está fuera del alcance.
 
 Validaciones agregadas después de la sustentación (v0.3.1)
 ---------------------------------------------------------
-Están en el último bloque del archivo; las reglas de la Tabla 11 no cambian.
+Están en la última sección del archivo; las reglas de la Tabla 11 no cambian.
   - Llamadas a funciones: cantidad y tipo de los argumentos contra la firma.
   - Asignación compuesta (`+=`, `-=`) con las reglas de `+` y `-`, e
     incremento (`x++`) solo sobre números.
@@ -56,10 +45,14 @@ No considerado
 
 from __future__ import annotations
 
+import re
+
 from .modelos import ErrorAnalisis, Nodo, Simbolo, columna
 
 
-# ===== INICIO aporte: Paúl Rodríguez (AndreewCore) =====
+# ===========================================================================
+# Recorrido, declaraciones, funciones y llamadas
+# ===========================================================================
 # Reglas (Tabla 11): Retorno de funciones, Asignación de tipo.
 # Base: estado del análisis, visitar, reportar y el punto de entrada.
 # Nodos (avance 2): VarDecl, FuncDecl, MethodDecl, ReturnStmt, CallExpr,
@@ -85,7 +78,7 @@ class Analizador:
         self.predeclaradas: set[int] = set()
         # Variables y paquetes con el nodo que los declara: al final se reportan los que no se usaron.
         self.declaraciones: list[tuple[Simbolo, Nodo]] = []
-        # Tabla de símbolos (SamuelEcheverria).
+        # Tabla de símbolos.
         self.ambito = Ambito("global")
         self.simbolos: list[Simbolo] = []
 
@@ -106,11 +99,11 @@ def analizar_semantico(ast: Nodo, codigo: str) -> tuple[list[Simbolo], list[Erro
 
 def visitar(az: Analizador, nodo: Nodo) -> str | None:
     """Llama a `sem_<nodo.tipo>(az, nodo)` y devuelve lo que devuelva; ERROR si no existe."""
-    # Despacho por nombre: cada integrante agrega sus nodos desde su bloque sin
-    # tocar esta función (igual que PLY junta las p_ de cada uno).
+    # Despacho por nombre: cada nodo nuevo solo necesita su función sem_, sin
+    # tocar esta (igual que PLY junta las funciones p_).
     funcion = globals().get(f"sem_{nodo.tipo}")
-    # Sin función, el nodo no se modela (PackageClause, StructDecl...) o su
-    # dueño aún no la escribe: ERROR hace que las reglas no lo revisen.
+    # Sin función, el nodo no se modela (PackageClause, StructDecl...): ERROR
+    # hace que las reglas no lo revisen.
     return funcion(az, nodo) if funcion else ERROR
 
 
@@ -303,10 +296,11 @@ def sem_MapLit(az: Analizador, n: Nodo) -> str:
         visitar(az, par.hijos[1])
     return f"map[{nombre_tipo(n.hijos[0])}]{nombre_tipo(n.hijos[1])}"
 
-# ===== FIN aporte: Paúl Rodríguez (AndreewCore) =====
 
 
-# ===== INICIO aporte: Danilo García (Danilogb18) =====
+# ===========================================================================
+# Tipos, asignaciones y estructuras de control
+# ===========================================================================
 # Reglas (Tabla 11): Conversión, Estructuras de control.
 # Base: los tipos de la Tabla 9.
 # Nodos (avance 2): AssignStmt, ShortVarDecl, IncDecStmt, ForStmt,
@@ -323,12 +317,15 @@ NUMERICOS = ("int", "float64")
 
 def tipo_literal(lexema: str) -> str:
     """Tipo de un literal según su lexema: "int", "float64", "string" o "bool"."""
-    # El lexer deja el lexema tal cual (ENTERO y DECIMAL no se convierten a número), así que basta mirar su forma: comillas, true/false o un punto.
-    if lexema.startswith('"'):
+    # El lexer deja el lexema tal cual (ENTERO y DECIMAL no se convierten a
+    # número), así que basta mirar su forma: comillas, true/false, un punto o
+    # un exponente (e en decimal, p en hexadecimal; la e de 0x1e es un dígito).
+    if lexema.startswith(('"', "`")):
         return "string"
     if lexema in ("true", "false"):
         return "bool"
-    if "." in lexema:
+    hexadecimal = lexema[:2] in ("0x", "0X")
+    if "." in lexema or re.search("[pP]" if hexadecimal else "[eE]", lexema):
         return "float64"
     return "int"
 
@@ -435,7 +432,7 @@ def condicion(az: Analizador, nodo: Nodo, estructura: str) -> None:
              f"pero se recibió '{tipo}'.", sugerencia)
 
 
-# --- Nodos de la gramática de Danilogb18 
+# --- Nodos: asignaciones, for y literales
 
 def sem_AssignStmt(az: Analizador, n: Nodo) -> None:
     """`x = v` o `x += v`; dato = operador, hijos [Ident, valor]. Con "=", llama a `asignar`."""
@@ -536,10 +533,11 @@ def sem_BasicLit(az: Analizador, n: Nodo) -> str:
     return tipo_literal(n.dato)
 
 
-# ===== FIN aporte: Danilo García (Danilogb18) =====
 
 
-# ===== INICIO aporte: Samuel Echeverría (SamuelEcheverria) =====
+# ===========================================================================
+# Tabla de símbolos, identificadores y operaciones
+# ===========================================================================
 # Reglas (Tabla 11): Identificadores, Operaciones permitidas.
 # Base: la tabla de símbolos con ámbitos (Tabla 10).
 # Nodos (avance 2): ImportDecl, Ident, ParenExpr, ConstDecl, ArrayLit,
@@ -846,9 +844,10 @@ def operar(az: Analizador, n: Nodo, op: str, izq: str, der: str) -> str:
 
     return ERROR
 
-# ===== FIN aporte: Samuel Echeverría (SamuelEcheverria) =====
 
-# ===== INICIO: validaciones posteriores a la sustentación (AndreewCore) =====
+# ===========================================================================
+# Validaciones posteriores a la sustentación
+# ===========================================================================
 # Lo que la Tabla 11 dejaba fuera: argumentos de llamadas, constantes
 # inmutables, declaraciones sin usar y constantes enteras sin tipo.
 
@@ -937,4 +936,3 @@ def sin_usar(az: Analizador) -> None:
                      f"Usa '{sim.nombre}' o quita su declaración; en un for range, "
                      "cambia la variable que no necesitas por '_'.", texto=sim.nombre)
 
-# ===== FIN: validaciones posteriores a la sustentación (AndreewCore) =====

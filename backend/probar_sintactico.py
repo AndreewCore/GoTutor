@@ -2,7 +2,7 @@
 
 Uso (desde backend/):
     python probar_sintactico.py ../algoritmos/algoritmo1.go
-    python probar_sintactico.py ../algoritmos/algoritmo2.go --usuario Danilogb18
+    python probar_sintactico.py ../algoritmos/algoritmo2.go --usuario <usuarioGit>
 
 Genera logs/sintactico-<usuarioGit>-<dd-mm-aaaa>-<HHhMM>.txt con el árbol
 sintáctico y los errores, el log que pide la entrega del avance 2.

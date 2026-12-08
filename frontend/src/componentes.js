@@ -57,7 +57,7 @@ export function notImpl(ph) {
   return `<div class="empty ni"><span class="pill warn"><i></i>Pendiente</span><b>Función no implementada</b><span>Aquí aparecerá el resultado del análisis ${faseNombre(ph)} cuando se complete <code>backend/analizador/${ARCHIVO[ph]}</code>.</span></div>`;
 }
 
-/** El analizador del grupo lanzó una excepción: se muestra para que la depuren. */
+/** El analizador lanzó una excepción: se muestra para poder depurarla. */
 function fallo(data, ph) {
   const e = errsOf(data, ph)[0];
   return `<div class="empty ni fail"><span class="pill err"><i></i>Fallo</span><b>El analizador falló</b><span>${esc(e ? e.mensaje : '')}</span><span>${esc(e ? e.sugerencia : '')}</span></div>`;

@@ -2,7 +2,7 @@
 
 Uso (desde backend/):
     python probar_lexico.py ../algoritmos/algoritmo1.go
-    python probar_lexico.py ../algoritmos/algoritmo2.go --usuario Danilogb18
+    python probar_lexico.py ../algoritmos/algoritmo2.go --usuario <usuarioGit>
 
 Genera logs/lexico-<usuarioGit>-<dd-mm-aaaa>-<HHhMM>.txt con todos los tokens
 reconocidos y los errores, el log que pide la entrega del avance 1.
