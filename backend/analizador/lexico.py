@@ -170,12 +170,14 @@ def _diagnosticar_numero(v: str) -> tuple[str, str]:
     if base == "0x":
         if "." in v and not re.search(r"[pP]", v):
             return mensaje, "Un flotante hexadecimal necesita el exponente p: 0x1.8p1."
+        if re.fullmatch(r"0[xX][0-9a-fA-F_.]+[pP]", v):
+            return mensaje, "Al exponente p le faltan dígitos: 0x1p-2."
         return mensaje, ("Un hexadecimal (0x) usa los dígitos 0-9 y a-f, al menos uno "
                          "antes o después del punto: 0x1F, 0x1p-2.")
     if re.fullmatch(r"0[0-9_]+", v):
         return mensaje, ("Un entero que empieza con 0 se lee en octal y solo admite 0-7: "
                          f"quita el 0 inicial ({v.lstrip('0_') or '0'}) o usa 0o.")
-    if re.fullmatch(r"[0-9_.]+[pP]", v):
+    if re.fullmatch(r"[0-9_.]+[pP][0-9_]*", v):
         return mensaje, "El exponente p solo va en hexadecimales; en decimal usa e: 1e-2."
     if re.fullmatch(r"[0-9_.]+[eE]", v):
         return mensaje, "Al exponente le faltan dígitos: 1e3, 2.5e-4."

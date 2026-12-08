@@ -1,7 +1,10 @@
 """El lexer frente a la sección «Lexical elements» de la especificación de Go.
 
 Cada clase corresponde a un apartado de https://go.dev/ref/spec y prueba una
-forma válida y el error de cada forma inválida.
+forma válida y el error de cada forma inválida. Las clases `Limites*` aplican
+análisis de valores límite robusto (RBVA): para cada rango (dígitos de una
+base, valor de un escape, cantidad de caracteres) se prueba justo por debajo,
+en, y justo por encima de cada extremo.
 """
 
 import unittest
@@ -23,6 +26,11 @@ def tipos(codigo: str) -> list[tuple[str, str]]:
 def errores(codigo: str) -> list[str]:
     """Mensajes de los errores léxicos de `codigo`."""
     return [e.mensaje for e in analizar_lexico(codigo)[1]]
+
+
+def sugerencia(codigo: str) -> str:
+    """Sugerencia del primer error léxico de `codigo`."""
+    return analizar_lexico(codigo)[1][0].sugerencia
 
 
 class RepresentacionDelCodigo(unittest.TestCase):
@@ -181,6 +189,204 @@ class LiteralesDeCadena(unittest.TestCase):
         }
         for lit, mensaje in casos.items():
             self.assertIn(mensaje, errores(lit)[0], lit)
+
+
+class LimitesDeEscapes(unittest.TestCase):
+    """RBVA sobre el valor y la cantidad de dígitos de cada escape (runas)."""
+
+    def assertValida(self, lit):
+        """`lit` es una runa sin errores."""
+        self.assertEqual(tipos(lit), [("RUNA", lit)], lit)
+
+    def assertError(self, lit, mensaje):
+        """El primer error de `lit` contiene `mensaje`."""
+        self.assertIn(mensaje, (errores(lit) or [""])[0], lit)
+
+    def test_octal_valor(self):
+        for lit in (r"'\000'", r"'\001'", r"'\376'", r"'\377'"):
+            self.assertValida(lit)
+        self.assertError(r"'\400'", "fuera de rango")
+
+    def test_octal_cantidad_de_digitos(self):
+        self.assertError(r"'\0'", "incompleto")
+        self.assertError(r"'\00'", "incompleto")
+        self.assertValida(r"'\000'")
+        self.assertError(r"'\0000'", "un solo carácter")
+        # En una cadena el cuarto dígito es un carácter más.
+        self.assertEqual(tipos(r'"\0000"'), [("CADENA", r'"\0000"')])
+
+    def test_hex_cantidad_de_digitos(self):
+        self.assertError(r"'\xf'", "incompleto")
+        self.assertValida(r"'\xff'")
+        self.assertError(r"'\xfff'", "un solo carácter")
+
+    def test_u_cantidad_de_digitos(self):
+        self.assertError(r"'\u0FF'", "incompleto")
+        self.assertValida(r"'\u00FF'")
+        self.assertError(r"'\U0010FFF'", "incompleto")
+        self.assertValida(r"'\U0010FFFF'")
+
+    def test_u_alrededor_de_los_suplentes(self):
+        self.assertValida(r"'\uD7FF'")
+        for lit in (r"'\uD800'", r"'\uDBFF'", r"'\uDC00'", r"'\uDFFF'"):
+            self.assertError(lit, "suplente")
+        self.assertValida(r"'\uE000'")
+
+    def test_U_maximo_unicode(self):
+        self.assertValida(r"'\U00000000'")
+        self.assertValida(r"'\U0010FFFE'")
+        self.assertValida(r"'\U0010FFFF'")
+        self.assertError(r"'\U00110000'", "fuera de Unicode")
+        self.assertError(r"'\UFFFFFFFF'", "fuera de Unicode")
+
+    def test_x_no_tiene_limite_de_suplentes(self):
+        # \x escribe un byte, no un carácter: \xd8 es válido.
+        self.assertValida(r"'\xd8'")
+
+    def test_cantidad_de_caracteres_en_una_runa(self):
+        self.assertError("''", "Runa vacía")
+        self.assertValida("'a'")
+        self.assertError("'ab'", "un solo carácter")
+
+
+class LimitesNumericos(unittest.TestCase):
+    """RBVA sobre los dígitos de cada base, el exponente y el '_'."""
+
+    def test_digitos_por_base(self):
+        # (prefijo, último dígito válido, primer dígito inválido)
+        for prefijo, ultimo, invalido in (("0b", "1", "2"), ("0o", "7", "8"), ("0", "7", "8")):
+            self.assertEqual(tipos(prefijo + "0"), [("ENTERO", prefijo + "0")])
+            self.assertEqual(tipos(prefijo + ultimo), [("ENTERO", prefijo + ultimo)])
+            self.assertEqual(errores(prefijo + invalido), [f"Número mal formado: '{prefijo + invalido}'."])
+        for lit in ("0x0", "0x9", "0xa", "0xf", "0xA", "0xF"):
+            self.assertEqual(tipos(lit), [("ENTERO", lit)], lit)
+        self.assertEqual(errores("0xg"), ["Número mal formado: '0xg'."])
+
+    def test_prefijo_sin_digitos(self):
+        for lit in ("0b", "0o", "0x", "0B", "0O", "0X"):
+            self.assertEqual(errores(lit), [f"Número mal formado: '{lit}'."], lit)
+
+    def test_cero_y_un_digito(self):
+        for lit in ("0", "1", "9", "00", "10"):
+            self.assertEqual(tipos(lit), [("ENTERO", lit)], lit)
+
+    def test_sin_limite_de_tamano(self):
+        # El tamaño solo importa al asignar un tipo; el léxico acepta 2^64.
+        self.assertEqual(tipos("18446744073709551616"), [("ENTERO", "18446744073709551616")])
+
+    def test_guion_bajo_por_posicion(self):
+        self.assertEqual(tipos("_1"), [("ID", "_1")])  # al inicio es un nombre
+        for lit in ("1_0", "0x_1", "0b_1", "0o_7", "0_7"):
+            self.assertEqual(tipos(lit), [("ENTERO", lit)], lit)
+        for lit in ("1__0", "1_", "0x__1", "0x1_", "0_x1"):
+            self.assertEqual(errores(lit), [f"Número mal formado: '{lit}'."], lit)
+
+    def test_digitos_del_exponente(self):
+        for lit in ("1e0", "1e+0", "1e-0", "0x1p0", "0x1p+0", "0x1p-0"):
+            self.assertEqual(tipos(lit), [("DECIMAL", lit)], lit)
+        self.assertEqual(errores("1e"), ["Número mal formado: '1e'."])
+        self.assertEqual(errores("1e+"), ["Número mal formado: '1e'."])
+        self.assertEqual(errores("0x1p"), ["Número mal formado: '0x1p'."])
+
+    def test_puntos(self):
+        self.assertEqual([t for t, _ in tipos(". .. ... ....")],
+                         ["PUNTO", "PUNTO", "PUNTO", "PUNTOS_SUSPENSIVOS", "PUNTOS_SUSPENSIVOS", "PUNTO"])
+        self.assertEqual(errores("1.2.3"), ["Número mal formado: '1.2.3'."])
+
+
+class LimitesIdentificadores(unittest.TestCase):
+    """Particiones por categoría Unicode (spec: letter = Lu|Ll|Lt|Lm|Lo|'_', digit = Nd)."""
+
+    def test_categorias_validas(self):
+        # Lu, Ll, Lt, Lm, Lo, '_' solo y dígito Nd no latino.
+        self.assertEqual([v for _, v in tipos("Ñ ñ ǅ ʰ 本 _ x٣")],
+                         ["Ñ", "ñ", "ǅ", "ʰ", "本", "_", "x٣"])
+
+    def test_numeros_que_no_son_nd(self):
+        for nombre, caracter in (("x²", "²"), ("Ⅻ", "Ⅻ"), ("x½", "½")):
+            self.assertIn(f"'{caracter}'", errores(nombre)[0], nombre)
+
+    def test_digito_nd_al_inicio_no_es_nombre(self):
+        self.assertTrue(errores("٣x"))
+
+    def test_marca_combinada_suelta(self):
+        self.assertIn("separada de su letra", errores("e\u0301")[0])
+
+    def test_suplente_suelto(self):
+        self.assertIn("UTF-8 inválida", errores("\ud800")[0])
+
+
+class LimitesDeComentariosYCadenas(unittest.TestCase):
+    def test_vacios(self):
+        self.assertEqual(tipos("/**/x"), [("ID", "x")])
+        self.assertEqual(tipos('"" ``'), [("CADENA", '""'), ("CADENA", "``")])
+
+    def test_comentario_de_linea_al_final_sin_salto(self):
+        self.assertEqual(tipos("x//"), [("ID", "x")])
+
+    def test_cierre_suelto_no_es_comentario(self):
+        self.assertEqual(tipos("*/"), [("POR", "*"), ("DIVIDIDO", "/")])
+
+    def test_cruda_no_interpreta_escapes(self):
+        self.assertEqual(tipos('`\\q "`'), [("CADENA", '`\\q "`')])
+
+    def test_barra_al_final_de_una_cadena_abierta(self):
+        self.assertEqual(errores('"fin\\\n'), ["Cadena de texto sin cerrar."])
+
+    def test_bom_solo_en_la_posicion_cero(self):
+        self.assertEqual(errores("\ufeff"), [])
+        self.assertEqual(len(errores("\ufeff\ufeff")), 1)
+
+
+class Diagnosticos(unittest.TestCase):
+    """Una sugerencia distinta por cada causa de número mal formado (particiones)."""
+
+    def test_sugerencia_por_causa(self):
+        casos = {
+            "1__0": "'_' solo puede ir entre dígitos",
+            "0b2": "binario",
+            "0o8": "octal (0o)",
+            "0x1.5": "necesita el exponente p",
+            "0x1p": "exponente p le faltan dígitos",
+            "0xg": "hexadecimal (0x) usa",
+            "089": "se lee en octal",
+            "1p2": "solo va en hexadecimales",
+            "1e": "Al exponente le faltan",
+            "2nota": "'nota2'",
+            "1.2.3": "no puede llevar letras ni símbolos",
+        }
+        for lit, texto in casos.items():
+            self.assertIn(texto, sugerencia(lit), lit)
+
+    def test_sugerencia_por_caracter(self):
+        for caracter, texto in (("@", "'*'"), ("#", "//"), ("$", "'$'"), ("?", "ternario"),
+                                ("\\", "escape"), ("¿", "Bórralo")):
+            self.assertIn(texto, sugerencia(caracter), caracter)
+
+    def test_comilla_escapada_del_otro_tipo(self):
+        self.assertIn("sin barra invertida", sugerencia("'\\\"'"))
+        self.assertIn("sin barra invertida", sugerencia('"\\\'"'))
+
+
+class PosicionesYRecuperacion(unittest.TestCase):
+    def test_sigue_despues_de_un_error(self):
+        toks, errs = analizar_lexico("@ x # y")
+        self.assertEqual([e.mensaje[:23] for e in errs], ["Carácter no reconocido:"] * 2)
+        self.assertEqual([t.valor for t in toks if t.valor != VALOR_AUTOMATICO], ["x", "y"])
+
+    def test_linea_y_columna_de_tokens(self):
+        toks, _ = analizar_lexico("a\n\tb /* x\n */ c\n`r\n`d")
+        ubicados = [(t.valor, t.linea, t.columna) for t in toks if t.valor != VALOR_AUTOMATICO]
+        self.assertEqual(ubicados, [("a", 1, 1), ("b", 2, 2), ("c", 3, 5), ("`r\n`", 4, 1), ("d", 5, 2)])
+
+    def test_linea_y_columna_de_errores(self):
+        errs = analizar_lexico("x\n  @\n\t\t#")[1]
+        self.assertEqual([(e.linea, e.columna) for e in errs], [(2, 3), (3, 3)])
+
+    def test_cada_analisis_empieza_limpio(self):
+        analizar_lexico("@\n\n\n")
+        toks, errs = analizar_lexico("x")
+        self.assertEqual((errs, toks[0].linea), ([], 1))
 
 
 if __name__ == "__main__":

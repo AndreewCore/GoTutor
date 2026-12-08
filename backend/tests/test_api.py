@@ -3,11 +3,14 @@
 Ejecutar desde backend/:  python -m unittest
 """
 
+import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import servicio
 from analizador.modelos import ErrorAnalisis, Nodo, Simbolo, Token
+import app as modulo_app
 from app import MAX_CODIGO, app
 
 CODIGO = 'package main\n\nfunc main() {\n}\n'
@@ -100,21 +103,54 @@ class PruebasApi(unittest.TestCase):
     def test_codigo_que_no_es_texto(self):
         self.assertEqual(self.cliente.post("/api/analizar", json={"codigo": 5}).status_code, 400)
 
-    def test_codigo_demasiado_grande(self):
-        with mock.patch.object(servicio, "analizar") as m:
-            r = self.cliente.post("/api/analizar", json={"codigo": "x" * (MAX_CODIGO + 1)})
-        self.assertEqual(r.status_code, 413)
-        m.assert_not_called()
+    def test_cuerpo_json_que_no_es_objeto(self):
+        for cuerpo in ([1], [], "x", 5, None, True):
+            with self.subTest(cuerpo=cuerpo):
+                self.assertEqual(self.cliente.post("/api/analizar", json=cuerpo).status_code, 400)
 
-    def test_codigo_en_el_limite(self):
-        with mock.patch.object(servicio, "analizar", return_value={}):
-            r = self.cliente.post("/api/analizar", json={"codigo": "x" * MAX_CODIGO})
-        self.assertEqual(r.status_code, 200)
+    def test_codigo_nulo(self):
+        self.assertEqual(self.cliente.post("/api/analizar", json={"codigo": None}).status_code, 400)
 
-    def test_nombre_de_archivo_recortado(self):
-        with mock.patch.object(servicio, "analizar", return_value={}) as m:
-            self.cliente.post("/api/analizar", json={"codigo": "", "archivo": "a" * 500})
-        self.assertEqual(len(m.call_args.args[1]), 120)
+    def test_tamano_del_codigo(self):
+        # RBVA alrededor de MAX_CODIGO (y el mínimo: código vacío).
+        for largo, estado in ((0, 200), (1, 200), (MAX_CODIGO - 1, 200), (MAX_CODIGO, 200),
+                              (MAX_CODIGO + 1, 413)):
+            with self.subTest(largo=largo), \
+                 mock.patch.object(servicio, "analizar", return_value={}) as m:
+                r = self.cliente.post("/api/analizar", json={"codigo": "x" * largo})
+                self.assertEqual(r.status_code, estado)
+                self.assertEqual(m.called, estado == 200)
+
+    def test_largo_del_nombre_de_archivo(self):
+        # RBVA alrededor del límite de 120 caracteres.
+        for largo, esperado in ((1, 1), (119, 119), (120, 120), (121, 120), (500, 120)):
+            with self.subTest(largo=largo), \
+                 mock.patch.object(servicio, "analizar", return_value={}) as m:
+                self.cliente.post("/api/analizar", json={"codigo": "", "archivo": "a" * largo})
+                self.assertEqual(len(m.call_args.args[1]), esperado)
+
+    def test_nombre_de_archivo_ausente_o_raro(self):
+        for archivo, esperado in ((None, "main.go"), ("", "main.go"), (5, "5")):
+            with self.subTest(archivo=archivo), \
+                 mock.patch.object(servicio, "analizar", return_value={}) as m:
+                self.cliente.post("/api/analizar", json={"codigo": "", "archivo": archivo})
+                self.assertEqual(m.call_args.args[1], esperado)
+
+    def test_frontend_sin_compilar(self):
+        with mock.patch.object(modulo_app, "DIST", Path("/ruta/que/no/existe")):
+            r = self.cliente.get("/")
+        self.assertEqual(r.status_code, 404)
+        self.assertIn("pnpm", r.get_data(as_text=True))
+
+    def test_frontend_compilado(self):
+        with tempfile.TemporaryDirectory() as dist:
+            (Path(dist) / "index.html").write_text("inicio", encoding="utf-8")
+            (Path(dist) / "app.js").write_text("js", encoding="utf-8")
+            with mock.patch.object(modulo_app, "DIST", Path(dist)):
+                # Una ruta que no es archivo es de la SPA: se responde index.html.
+                for ruta, esperado in (("/app.js", "js"), ("/ejemplos", "inicio"), ("/", "inicio")):
+                    with self.cliente.get(ruta) as r:
+                        self.assertEqual(r.get_data(as_text=True), esperado, ruta)
 
 
 if __name__ == "__main__":

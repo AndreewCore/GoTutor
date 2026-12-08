@@ -48,6 +48,29 @@ class PruebasInsercion(unittest.TestCase):
     def test_cadena_cruda_de_varias_lineas(self):
         self.assertEqual(_con_insertados("s := `a\nb`\nt"), ["s", ":=", "`a\nb`", ";", "t", ";"])
 
+    def test_entrada_sin_tokens(self):
+        self.assertEqual(_con_insertados(""), [])
+        self.assertEqual(_con_insertados("// solo un comentario\n"), [])
+
+    def test_varias_lineas_vacias_insertan_uno(self):
+        self.assertEqual(_con_insertados("x\n\n\ny"), ["x", ";", "y", ";"])
+
+    def test_no_duplica_un_punto_y_coma_escrito(self):
+        toks = analizar_lexico("x;\ny")[0]
+        self.assertEqual([(t.tipo, t.valor) for t in toks[:2]], [("ID", "x"), ("PUNTO_COMA", ";")])
+        self.assertEqual(len(toks), 4)
+
+    def test_comentario_al_final_del_archivo(self):
+        self.assertEqual(_con_insertados("x // c"), ["x", ";"])
+        self.assertEqual(_con_insertados("x /* c */"), ["x", ";"])
+
+    def test_salto_de_linea_de_windows(self):
+        self.assertEqual(_con_insertados("x\r\ny"), ["x", ";", "y", ";"])
+
+    def test_cada_analisis_empieza_limpio(self):
+        analizar_lexico("x")
+        self.assertEqual(_con_insertados("+"), ["+"])
+
     def test_posicion_y_valor(self):
         toks, _ = analizar_lexico("x := 10\ny")
         auto = toks[3]
