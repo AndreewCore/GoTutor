@@ -71,24 +71,27 @@ http://localhost:8000.
 
 Pruebas: `cd backend && python -m unittest -v`.
 
-- `test_api.py`, `test_contrato.py`: API, orquestación y campos que lee la interfaz.
-  `test_api.py` también comprueba que el léxico real tokenice un programa válido.
-- `test_integracion_ply.py`: el esqueleto con PLY real y una gramática mínima.
-  Se omite sola en cuanto `lexico.py`/`sintactico.py` tengan reglas.
+- `test_lexico.py`, `test_punto_y_coma.py`: cada apartado de «Lexical elements»
+  de la especificación de Go y la inserción automática de `;`. Los rangos
+  (dígitos por base, valores de los escapes, categorías Unicode) se prueban con
+  análisis de valores límite robusto.
+- `test_sintactico.py`: cada producción de la gramática, la precedencia de los
+  operadores, la forma del AST y los mensajes de error.
+- `test_semantico.py`: las seis reglas de la Tabla 11, las validaciones
+  posteriores, los tipos de los literales y la tabla de símbolos.
+- `test_integracion.py`: las tres fases reales sobre `algoritmos/`. Los
+  válidos pasan todo y cada archivo de errores falla en su fase y línea.
+- `test_api.py`, `test_contrato.py`, `test_concurrencia.py`, `test_bitacora.py`:
+  API (con valores límite de tamaño), JSON que lee la interfaz, candado entre
+  peticiones y logs.
+- `test_probar.py`: los scripts `probar_*.py` escriben solo el log de su fase
+  y devuelven 1 si una fase anterior tiene errores.
 - `test_ejemplos.py`: cada ejemplo de la vista Ejemplos debe fallar en la fase
-  y línea que declara (necesita Node para leer `ejemplos.js`). Los casos cuya
-  fase aún no está implementada salen como *skipped*: esa lista es lo que falta.
+  y línea que declara (necesita Node para leer `ejemplos.js`).
 
-En el avance 1 (solo léxico) lo esperado es `OK (skipped=13)`: los 6 casos de
-`test_ejemplos.py` necesitan el sintáctico y los 7 de `test_integracion_ply.py`
-se desactivan porque `lexico.py` ya tiene reglas.
-
-En el avance 2 lo esperado es `OK (skipped=11)`: los 4 casos de
-`test_ejemplos.py` que llegan al semántico y los 7 de `test_integracion_ply.py`.
-
-En el avance 3 las tres fases están implementadas y lo esperado es
-`OK (skipped=7)`: todos los casos de `test_ejemplos.py` pasan y solo se omiten
-los 7 de `test_integracion_ply.py`.
+Lo esperado es `OK (expected failures=6)`. Esas seis pruebas de
+`test_semantico.py` documentan diferencias conocidas con Go: si una empieza a
+pasar, unittest la reporta como *unexpected success* y hay que quitarle la marca.
 
 ## Avance 1: analizador léxico
 

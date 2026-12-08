@@ -27,7 +27,10 @@ def salud():
 @app.post("/api/analizar")
 def analizar():
     """Recibe {codigo, archivo} y devuelve el resultado de las tres fases."""
-    datos = request.get_json(silent=True) or {}
+    datos = request.get_json(silent=True)
+    # Un JSON válido que no es objeto ([1], "x", 5) no trae campos: es un 400, no un 500.
+    if not isinstance(datos, dict):
+        datos = {}
     codigo = datos.get("codigo")
     archivo = str(datos.get("archivo") or "main.go")[:120]
     if not isinstance(codigo, str):
