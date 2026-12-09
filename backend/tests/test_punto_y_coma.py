@@ -71,6 +71,11 @@ class PruebasInsercion(unittest.TestCase):
         analizar_lexico("x")
         self.assertEqual(_con_insertados("+"), ["+"])
 
+    def test_posicion_tras_cadena_cruda_con_retorno_de_carro(self):
+        # El valor pierde los \r, pero el ';' va donde termina el texto original.
+        auto = analizar_lexico("x := `a\rb\r\nc`")[0][3]
+        self.assertEqual((auto.linea, auto.columna), (2, 3))
+
     def test_posicion_y_valor(self):
         toks, _ = analizar_lexico("x := 10\ny")
         auto = toks[3]

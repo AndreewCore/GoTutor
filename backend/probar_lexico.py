@@ -37,7 +37,10 @@ def main(argv: list[str] | None = None) -> int:
     import servicio
     from analizador.lexico import analizar_lexico
 
-    codigo = args.archivo.read_text(encoding="utf-8")
+    # Sin el modo de saltos universal de Python, que cambiaría un \r suelto
+    # por un salto de línea; Go lo toma como espacio en blanco.
+    with open(args.archivo, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        codigo = f.read().replace("\r\n", "\n")
     estado, tokens, errores = servicio._ejecutar("lex", analizar_lexico, codigo)
 
     if estado == "no_impl":

@@ -49,7 +49,8 @@ def _punto_y_coma_tras(tok) -> lex.LexToken:
     nuevo.type = "PUNTO_COMA"
     nuevo.value = VALOR_AUTOMATICO
     nuevo.lineno = _linea_final(tok)
-    nuevo.lexpos = tok.lexpos + len(str(tok.value))
+    # Una cadena cruda guarda en `fin` dónde termina: su valor perdió los \r.
+    nuevo.lexpos = getattr(tok, "fin", tok.lexpos + len(str(tok.value)))
     nuevo.automatico = True
     return nuevo
 

@@ -37,8 +37,9 @@ def analizar():
         return jsonify(error="Falta el campo 'codigo' (texto)."), 400
     if len(codigo) > MAX_CODIGO:
         return jsonify(error="El archivo es demasiado grande para analizarlo."), 413
-    # Los editores de Windows guardan CRLF; PLY contaría mal las columnas.
-    codigo = codigo.replace("\r\n", "\n").replace("\r", "\n")
+    # Los editores de Windows guardan CRLF; el \r antes del salto no cambia
+    # nada en Go. Un \r suelto se deja: Go lo toma como espacio en blanco.
+    codigo = codigo.replace("\r\n", "\n")
     return jsonify(servicio.analizar(codigo, archivo))
 
 
