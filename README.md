@@ -75,8 +75,12 @@ Pruebas: `cd backend && python -m unittest -v`.
   de la especificación de Go y la inserción automática de `;`. Los rangos
   (dígitos por base, valores de los escapes, categorías Unicode) se prueban con
   análisis de valores límite robusto.
-- `test_sintactico.py`: cada producción de la gramática, la precedencia de los
-  operadores, la forma del AST y los mensajes de error.
+- `test_sintactico.py`: cada producción de la gramática por sección de la
+  especificación, con análisis de valores límite robusto donde hay cantidades
+  (elementos de una lista, índices de un rebanado, partes de un for,
+  anidamiento, niveles de precedencia vecinos), la forma del AST y los
+  mensajes de error. Si `gofmt` está instalado, compara con el parser oficial
+  de Go (`tests/datos/toda_la_sintaxis.go`).
 - `test_semantico.py`: las seis reglas de la Tabla 11, las validaciones
   posteriores, los tipos de los literales y la tabla de símbolos.
 - `test_integracion.py`: las tres fases reales sobre `algoritmos/`. Los
@@ -139,10 +143,27 @@ cd backend
 python probar_sintactico.py ../algoritmos/algoritmo1_errorsyn1.go -u AndreewCore
 ```
 
-Limitaciones (detalle al inicio de `sintactico.py`): no hay inserción
-automática de `;` (el `;` es opcional y los saltos de línea se ignoran), y
-quedan fuera la conversión explícita `float64(x)`, la asignación a un índice
-(`m["a"] += 1`) y la declaración múltiple (`a, b := f()`).
+### Después de la sustentación
+
+La gramática sigue ahora toda la especificación de Go: importaciones
+agrupadas y con alias, declaraciones agrupadas y con varios nombres, `iota`,
+tipos definidos y alias, genéricos con restricciones (`~int | ~float64`),
+punteros, funciones literales, canales, interfaces, parámetros agrupados y
+variádicos, resultados con nombre, conversiones (`float64(x)`), rebanado,
+aserciones de tipo, asignación múltiple y a índices o campos, `if`/`switch`
+con sentencia inicial, `case` con varios valores, type switch, `select`,
+etiquetas, `goto`, `go`, `defer` y las formas de `for` con partes opcionales.
+Las construcciones del avance 2 conservan su árbol, así que el semántico no
+cambia para ellas.
+
+También rechaza lo que el compilador de Go rechaza al leer el programa: una
+constante sin valor, una expresión sola como sentencia (`x + 1`), `.(type)`
+fuera de un switch, `:=` con algo que no es un nombre, sentencias fuera de una
+función o funciones declaradas dentro de otra. El encabezado de
+`sintactico.py` explica cómo se resuelven las ambigüedades de Go en una
+gramática LALR(1) (la gramática no tiene conflictos sin resolver). Se probó
+con la biblioteca estándar de Go: acepta todos sus archivos salvo uno que el
+compilador también rechaza.
 
 ## Avance 3: analizador semántico
 
@@ -208,6 +229,13 @@ pruebas en `backend/tests/test_semantico.py`):
 - **Constantes enteras sin tipo**: `var x float64 = 0` y `x * 2` con `x`
   float64 son válidos, como en Go. La regla de Conversión sigue reportando un
   valor que ya es `int` (una variable o una llamada).
+- **Gramática completa**: las formas nuevas del sintáctico declaran sus nombres
+  (`a, b := f()`, `var (...)`, resultados con nombre, `if x := f(); ...`,
+  type switch, `select`) y las funciones integradas (`len`, `append`, `make`),
+  `nil` e `iota` existen, así que no hay errores falsos. Los operadores de bits
+  (`|`, `&`, `^`, `&^`, `<<`, `>>`) siguen la regla de Operaciones permitidas
+  (solo enteros). Los tipos fuera de la Tabla 9 (`int64`, `*T`, `chan T`,
+  genéricos) tienen el tipo `error` y no se revisan.
 
 ## Logs
 

@@ -263,5 +263,82 @@ func suma(a float64, b float64) float64 { return a + b }
         self.assertRegla('func main() {\n\ti := 1\n\tvar f float64 = i\n\tfmt.Println(f)\n}', "Conversión")
 
 
+class PruebasGramaticaCompleta(_ConReglas):
+    """Formas que el sintáctico acepta desde que sigue toda la especificación.
+
+    El semántico no gana reglas: solo registra los nombres que declaran (sin
+    errores falsos de Identificadores ni de variables sin usar) y lo que no
+    modela toma el tipo error. Las reglas de la Tabla 11 siguen disparando
+    dentro de las formas nuevas.
+    """
+
+    def test_formas_nuevas_sin_errores_falsos(self):
+        casos = {
+            "declaración múltiple": "a, b := 1, 2\nfmt.Println(a, b)",
+            "redeclarar con :=": "a, b := 1, 2\na, c := 3, 4\nfmt.Println(a, b, c)",
+            "var agrupado": "var (\n\ta int\n\tb = 2\n)\nfmt.Println(a, b)",
+            "const con iota": "const (\n\tA = iota\n\tB\n)\nfmt.Println(A, B)",
+            "asignación múltiple": "a, b := 1, 2\na, b = b, a\nfmt.Println(a, b)",
+            "asignar a un índice": 'm := map[string]int{}\nm["a"] = 1\nm["a"]++\nfmt.Println(m)',
+            "función literal": "f := func(x int) int { return x * 2 }\nfmt.Println(f(2))",
+            "if con inicio": "if x := 2; x > 1 {\n\tfmt.Println(x)\n}",
+            "switch con inicio": "switch x := 2; x {\ncase 1, 2:\n\tfmt.Println(x)\n}",
+            "switch sin expresión": "x := 1\nswitch {\ncase x > 0:\n\tfmt.Println(x)\n}",
+            "type switch": "var i interface{} = 1\nswitch v := i.(type) {\ncase int:\n\tfmt.Println(v)\n}",
+            "for range con una variable": "for i := range []int{1} {\n\tfmt.Println(i)\n}",
+            "for range sobre un int": "for i := range 3 {\n\tfmt.Println(i + 1)\n}",
+            "for range sin variables": "for range 3 {\n\tfmt.Println(1)\n}",
+            "for sin partes": "for ;; {\n\tbreak\n}\nfmt.Println()",
+            "integradas y nil": "s := make([]int, 0)\ns = append(s, 1)\nfmt.Println(len(s), s != nil)",
+            "conversión explícita": "x := 3\nfmt.Println(float64(x) / 2.0)",
+            "canales y select": "ch := make(chan int, 1)\nch <- 1\nselect {\ncase v := <-ch:\n\tfmt.Println(v)\ndefault:\n}",
+            "goroutine y defer": "defer fmt.Println(1)\ngo func() {}()",
+            "etiquetas": "Fuera:\nfor {\n\tbreak Fuera\n}\nfmt.Println()",
+            "punteros": "x := 1\np := &x\n*p = 2\nfmt.Println(*p)",
+            "rebanado": "s := []int{1, 2, 3}\nfmt.Println(s[1:], s[:2:3])",
+            "runas e int64": "var r rune = 'a'\nvar n int64 = 3\nfmt.Println(r, n)",
+        }
+        for nombre, cuerpo in casos.items():
+            with self.subTest(nombre):
+                self.assertSinErrores(en_main(cuerpo))
+
+    def test_declaraciones_de_nivel_superior(self):
+        self.assertSinErrores(
+            "type Edad int\n\ntype Pila[T any] struct{ items []T }\n\n"
+            "func (p *Pila[T]) Push(v T) { p.items = append(p.items, v) }\n\n"
+            "func Suma[T ~int | ~float64](xs ...T) (total T) {\n\tfor _, x := range xs {\n"
+            "\t\ttotal += x\n\t}\n\treturn\n}\n\n"
+            "func dividir(a, b float64) (float64, error) { return a / b, nil }\n\n"
+            + en_main("q, err := dividir(1, 2)\nfmt.Println(q, err, Edad(3), Suma(1, 2))"))
+
+    def test_import_con_alias_y_punto(self):
+        r = servicio.analizar('package main\n\nimport (\n\tf "fmt"\n\t. "math"\n)\n\n'
+                              "func main() {\n\tf.Println(Sqrt(2))\n}", "main.go", escribir_logs=False)
+        self.assertEqual(r["fases"]["sem"]["errores"], [])
+
+    def test_las_reglas_siguen_en_las_formas_nuevas(self):
+        self.assertRegla(en_main("a, b := 1, 2\nfmt.Println(a, b, c)"), "Identificadores")
+        self.assertRegla(en_main('if x := "a"; x {\n\tfmt.Println(x)\n}'), "Estructuras de control")
+        self.assertRegla(en_main('switch x := 1; x {\ncase 1, "b":\n\tfmt.Println(x)\n}'),
+                         "Operaciones permitidas")
+        self.assertRegla(en_main('f := func() int { return "a" }\nfmt.Println(f)'), "Retorno de funciones")
+        self.assertRegla(en_main("a, b := 1, 2\nfmt.Println(a)"), "Declaraciones sin usar")
+        self.assertRegla("const N int = \"a\"\n\n" + en_main("fmt.Println(N)"), "Asignación de tipo")
+
+    def test_operadores_de_bits_solo_con_enteros(self):
+        self.assertSinErrores(en_main("x := 6\nfmt.Println(x | 1, x & 2, x ^ 3, x &^ 4, x << 1, x >> 1)"))
+        self.assertRegla(en_main("x := 1.5\nfmt.Println(x << 1)"), "Operaciones permitidas")
+        self.assertRegla(en_main('fmt.Println(true | false)'), "Operaciones permitidas")
+
+    def test_tipos_fuera_de_la_tabla_9_dan_error_y_no_se_revisan(self):
+        # int64 no está en la Tabla 9: mezclarlo con int no da mensajes falsos.
+        self.assertSinErrores(en_main("var a int64 = 1\nb := 2\nfmt.Println(a, b)"))
+
+    def test_retorno_sin_valores_con_resultados_con_nombre(self):
+        self.assertSinErrores("func f() (n int) {\n\tn = 1\n\treturn\n}\n\n" + en_main("fmt.Println(f())"))
+        self.assertRegla("func f() int {\n\treturn\n}\n\n" + en_main("fmt.Println(f())"),
+                         "Retorno de funciones")
+
+
 if __name__ == "__main__":
     unittest.main()

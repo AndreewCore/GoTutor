@@ -33,10 +33,23 @@ Están en la última sección del archivo; las reglas de la Tabla 11 no cambian.
   - Constantes enteras sin tipo: `var x float64 = 0` y `x * 2` con x float64
     son válidos, como en Go.
 
+Gramática completa de Go
+------------------------
+El sintáctico acepta toda la especificación. La última sección registra los
+nombres que declaran las formas nuevas (`a, b := f()`, var y const
+agrupados, resultados con nombre, type switch, select) y `visitar` recorre
+los hijos de los nodos sin función `sem_` para contar sus usos. Los
+operadores de bits siguen Operaciones permitidas (solo int). Las funciones
+integradas, `nil`, `iota`, los nombres de tipos y lo que trae un
+`import . "x"` existen con tipo `error`.
+
 No considerado
 --------------
-  - Conversión explícita `float64(x)` / `int(x)`: no está en la gramática y
-    no se valida. La regla de Conversión solo detecta el int→float64 implícito.
+  - Tipos fuera de la Tabla 9 (int64, rune, *T, chan T, func, interfaces,
+    genéricos): toman el tipo `error`. También las runas y los imaginarios.
+  - Conversión explícita `float64(x)` / `int(x)`: se acepta, pero tiene tipo
+    `error` y no se valida. La regla de Conversión solo detecta el
+    int→float64 implícito.
   - Structs, campos y métodos: `ana.edad` y `ana.Nombre()` tienen tipo `error`.
   - Llamadas a paquetes (`fmt.Println`): tipo `error`, no se revisan.
   - Variables sin usar: `x += 1` y `x++` cuentan como uso de x (Go no las
@@ -78,6 +91,14 @@ class Analizador:
         self.predeclaradas: set[int] = set()
         # Variables y paquetes con el nodo que los declara: al final se reportan los que no se usaron.
         self.declaraciones: list[tuple[Simbolo, Nodo]] = []
+        # Nombres de tipos declarados (type, parámetros de tipo) y cuáles son
+        # structs: los structs son los únicos tipos con nombre que se modelan.
+        self.tipos: set[str] = set()
+        self.structs: set[str] = set()
+        # Si la función actual tiene resultados con nombre (`return` solo es válido).
+        self.resultados_nombrados = False
+        # `import . "math"` trae nombres sin prefijo que no se conocen.
+        self.importa_con_punto = False
         # Tabla de símbolos.
         self.ambito = Ambito("global")
         self.simbolos: list[Simbolo] = []
@@ -86,6 +107,7 @@ class Analizador:
 def analizar_semantico(ast: Nodo, codigo: str) -> tuple[list[Simbolo], list[ErrorAnalisis]]:
     """Revisa el significado del programa y devuelve la tabla de símbolos y los errores."""
     az = Analizador(codigo)
+    _registrar_tipos(az, ast)
     for hijo in ast.hijos:
         if hijo.tipo == "FuncDecl":
             declarar_funcion(az, hijo)
@@ -102,9 +124,14 @@ def visitar(az: Analizador, nodo: Nodo) -> str | None:
     # Despacho por nombre: cada nodo nuevo solo necesita su función sem_, sin
     # tocar esta (igual que PLY junta las funciones p_).
     funcion = globals().get(f"sem_{nodo.tipo}")
-    # Sin función, el nodo no se modela (PackageClause, StructDecl...): ERROR
-    # hace que las reglas no lo revisen.
-    return funcion(az, nodo) if funcion else ERROR
+    if funcion:
+        return funcion(az, nodo)
+    # Sin función, el nodo no se modela (StructDecl, SendStmt, SliceExpr...):
+    # se recorren sus hijos para contar los usos y revisar los nombres, y
+    # ERROR hace que las reglas no lo revisen.
+    for hijo in nodo.hijos:
+        visitar(az, hijo)
+    return ERROR
 
 
 def reportar(az: Analizador, regla: str, nodo: Nodo, mensaje: str, sugerencia: str = "",
@@ -128,12 +155,44 @@ def _columna_de(az: Analizador, linea: int, texto: str) -> int:
     return columna(az.codigo, inicio + max(posicion, 0))
 
 
-def nombre_tipo(nodo: Nodo) -> str:
+def texto_tipo(nodo: Nodo) -> str:
     """Texto de un nodo Type ("int", "[]float64") o MapType ("map[string]int", hijos [clave, valor])."""
     # MapType guarda solo "map" en `dato`: el texto completo se arma con sus hijos.
     if nodo.tipo == "MapType":
-        return f"map[{nombre_tipo(nodo.hijos[0])}]{nombre_tipo(nodo.hijos[1])}"
+        return f"map[{texto_tipo(nodo.hijos[0])}]{texto_tipo(nodo.hijos[1])}"
     return nodo.dato
+
+
+def nombre_tipo(nodo: Nodo, az: Analizador) -> str:
+    """Tipo de la Tabla 9 que representa el nodo, o ERROR si no se modela (int64, *T, chan T...)."""
+    return modelo(az, texto_tipo(nodo))
+
+
+def modelo(az: Analizador, tipo: str) -> str:
+    """Devuelve `tipo` si es de la Tabla 9 (básicos, slices, arreglos, maps o un struct); si no, ERROR.
+
+    Así un tipo fuera del alcance no dispara las reglas con mensajes falsos.
+    """
+    if tipo in ("int", "float64", "string", "bool") or tipo in az.structs:
+        return tipo
+    if tipo.startswith("[]"):
+        return tipo if modelo(az, tipo[2:]) != ERROR else ERROR
+    if _es_arreglo(tipo):
+        return tipo if modelo(az, tipo_elemento(tipo)) != ERROR else ERROR
+    partes = _partes_map(tipo)
+    if partes and all(modelo(az, t) != ERROR for t in partes):
+        return tipo
+    return ERROR
+
+
+def _registrar_tipos(az: Analizador, nodo: Nodo) -> None:
+    """Guarda los nombres de tipos declarados en todo el programa (structs aparte)."""
+    if nodo.tipo in ("StructDecl", "TypeSpec", "TypeAlias", "TypeParam"):
+        az.tipos.add(nodo.dato)
+        if nodo.tipo == "StructDecl" and not any(h.tipo == "TypeParam" for h in nodo.hijos):
+            az.structs.add(nodo.dato)
+    for hijo in nodo.hijos:
+        _registrar_tipos(az, hijo)
 
 
 def asignar(az: Analizador, nodo: Nodo, nombre: str, esperado: str, recibido: str,
@@ -167,7 +226,7 @@ def sem_VarDecl(az: Analizador, n: Nodo) -> None:
     El tipo es un nodo Type o MapType. Con tipo y valor, llama a `asignar`.
     """
     tiene_tipo = n.hijos[0].tipo in ("Type", "MapType")
-    esperado = nombre_tipo(n.hijos[0]) if tiene_tipo else None
+    esperado = nombre_tipo(n.hijos[0], az) if tiene_tipo else None
     valor = n.hijos[-1] if not tiene_tipo or len(n.hijos) == 2 else None
     # El valor se revisa antes de declarar: en `var x = x` la x de la derecha es la de afuera.
     recibido = visitar(az, valor) if valor else None
@@ -182,27 +241,41 @@ def _parametros(n: Nodo) -> list[Nodo]:
     return [p for h in n.hijos for p in (h.hijos if h.tipo == "Params" else [h]) if p.tipo == "Param"]
 
 
-def _resultados(n: Nodo) -> list[str]:
-    """Los tipos de retorno (hijo Results); [] si la función no devuelve nada."""
-    return next(([nombre_tipo(t) for t in h.hijos] for h in n.hijos if h.tipo == "Results"), [])
+def _resultados(az: Analizador, n: Nodo) -> list[str]:
+    """Los tipos de retorno (hijo Results); [] si la función no devuelve nada.
+
+    Un resultado con nombre llega como Param([tipo]).
+    """
+    return [nombre_tipo(t.hijos[0] if t.tipo == "Param" else t, az) for t in _hijos_results(n)]
+
+
+def _hijos_results(n: Nodo) -> list[Nodo]:
+    """Hijos del nodo Results de una función, o [] si no tiene."""
+    return next((h.hijos for h in n.hijos if h.tipo == "Results"), [])
 
 
 def _recorrer_funcion(az: Analizador, n: Nodo, resultados: list[str]) -> None:
     """Revisa el cuerpo de una función o método en su ámbito, con sus parámetros declarados."""
-    anterior = az.funcion
+    anterior = az.funcion, az.resultados_nombrados
     az.funcion = (n.dato, resultados)
+    nombrados = [r for r in _hijos_results(n) if r.tipo == "Param" and r.dato]
+    az.resultados_nombrados = bool(nombrados)
     abrir(az, n.dato)
     for h in n.hijos:
-        if h.tipo == "Receiver":
-            declarar(az, h.dato, h.hijos[0].dato, "Parámetro", h.linea)
-    for p in _parametros(n):
-        declarar(az, p.dato, nombre_tipo(p.hijos[0]), "Parámetro", p.linea)
-    # El cuerpo comparte el ámbito con los parámetros, como en Go.
-    for sentencia in n.hijos[-1].hijos:
-        visitar(az, sentencia)
+        if h.tipo == "Receiver" and h.dato not in ("", "_"):
+            declarar(az, h.dato, nombre_tipo(h.hijos[0], az), "Parámetro", h.linea)
+    # Los resultados con nombre son variables locales que empiezan en su valor cero.
+    for p in [*_parametros(n), *nombrados]:
+        if p.dato not in ("", "_"):
+            declarar(az, p.dato, nombre_tipo(p.hijos[0], az), "Parámetro", p.linea)
+    # El cuerpo comparte el ámbito con los parámetros, como en Go. Una
+    # función sin cuerpo (implementada fuera de Go) no tiene Block.
+    if n.hijos and n.hijos[-1].tipo == "Block":
+        for sentencia in n.hijos[-1].hijos:
+            visitar(az, sentencia)
     cerrar(az)
-    # Se restaura por las funciones anidadas, que la gramática acepta.
-    az.funcion = anterior
+    # Se restaura por las funciones literales, que tienen su propia firma.
+    az.funcion, az.resultados_nombrados = anterior
 
 
 def sem_FuncDecl(az: Analizador, n: Nodo) -> None:
@@ -215,16 +288,19 @@ def sem_FuncDecl(az: Analizador, n: Nodo) -> None:
     # se declaran aquí, antes del cuerpo, para que puedan llamarse a sí mismas.
     if id(n) not in az.predeclaradas:
         declarar_funcion(az, n)
-    _recorrer_funcion(az, n, _resultados(n))
+    _recorrer_funcion(az, n, _resultados(az, n))
 
 
 def declarar_funcion(az: Analizador, n: Nodo) -> None:
     """Agrega la FuncDecl `n` a la tabla con su firma, y guarda sus parámetros y retornos."""
-    resultados = _resultados(n)
-    parametros = [nombre_tipo(p.hijos[0]) for p in _parametros(n)]
-    firma = f"func({', '.join(parametros)})"
+    resultados = _resultados(az, n)
+    parametros = [nombre_tipo(p.hijos[0], az) for p in _parametros(n)]
+    # La tabla muestra la firma tal como se escribió, aunque algún tipo no se modele.
+    escritos = [texto_tipo(p.hijos[0]) for p in _parametros(n)]
+    firma = f"func({', '.join(escritos)})"
     if resultados:
-        firma += " " + tupla(resultados)
+        firma += " " + tupla([texto_tipo(t.hijos[0] if t.tipo == "Param" else t)
+                              for t in _hijos_results(n)])
     declarar(az, n.dato, firma, "Función", n.linea)
     az.firmas[n.dato] = resultados
     az.parametros[n.dato] = parametros
@@ -234,13 +310,25 @@ def declarar_funcion(az: Analizador, n: Nodo) -> None:
 def sem_MethodDecl(az: Analizador, n: Nodo) -> None:
     """Como FuncDecl, con hijos [Receiver, Param..., Results?, Block]; Receiver(dato = nombre, [Type])."""
     # El método no va a la tabla: `ana.Mostrar()` no se revisa (structs no considerados).
-    _recorrer_funcion(az, n, _resultados(n))
+    _recorrer_funcion(az, n, _resultados(az, n))
+
+
+def sem_FuncLit(az: Analizador, n: Nodo) -> str:
+    """Función literal `func(x int) int { ... }`: su cuerpo se revisa con su propia firma.
+
+    Hijos como FuncDecl. Devuelve ERROR: los tipos función no se modelan.
+    """
+    _recorrer_funcion(az, n, _resultados(az, n))
+    return ERROR
 
 
 def sem_ReturnStmt(az: Analizador, n: Nodo) -> None:
     """`return v1, v2`; hijos = valores. Regla Retorno de funciones."""
     recibidos = [visitar(az, h) for h in n.hijos]
     if az.funcion is None or ERROR in recibidos:
+        return
+    # Con resultados con nombre, `return` solo devuelve sus valores actuales.
+    if not recibidos and az.resultados_nombrados:
         return
     nombre, esperados = az.funcion
     if len(recibidos) == len(esperados):
@@ -267,6 +355,9 @@ def sem_CallExpr(az: Analizador, n: Nodo) -> str:
     Con prefijo (fmt.Println, ana.Mostrar) devuelve ERROR.
     """
     argumentos = [visitar(az, argumento) for argumento in n.hijos]
+    if not n.dato:
+        # Lo llamado no es un nombre (`f()()`, `(*T)(p)`): el hijo Fun ya se visitó.
+        return ERROR
     if "." in n.dato:
         identificador(az, n.dato.split(".")[0], n)
         return ERROR
@@ -277,24 +368,38 @@ def sem_CallExpr(az: Analizador, n: Nodo) -> str:
 
 
 def sem_IndexExpr(az: Analizador, n: Nodo) -> str:
-    """`c[i]`; dato = nombre de la colección, hijos [índice]. Devuelve el tipo del elemento."""
+    """`c[i]`; dato = nombre de la colección, hijos [índice]. Devuelve el tipo del elemento.
+
+    Si la colección no es un nombre (`a[i][j]`, `f()[0]`) dato queda vacío e
+    hijos = [colección, índices...].
+    """
+    if not n.dato:
+        tipo = visitar(az, n.hijos[0])
+        for indice in n.hijos[1:]:
+            visitar(az, indice)
+        return tipo_elemento(tipo) if len(n.hijos) == 2 else ERROR
     coleccion = identificador(az, n.dato, n)
     visitar(az, n.hijos[0])
     return tipo_elemento(coleccion.tipo) if coleccion else ERROR
 
 
 def sem_SelectorExpr(az: Analizador, n: Nodo) -> str:
-    """`x.campo`; dato = "x.campo". Revisa que x exista; devuelve ERROR (structs no considerados)."""
+    """`x.campo`; dato = "x.campo". Revisa que x exista; devuelve ERROR (structs no considerados).
+
+    Si la base no es un nombre (`a.b.c`, `f().x`) va como hijo y dato = ".campo".
+    """
+    if n.hijos:
+        visitar(az, n.hijos[0])
+        return ERROR
     identificador(az, n.dato.split(".")[0], n)
     return ERROR
 
 
 def sem_MapLit(az: Analizador, n: Nodo) -> str:
     """`map[K]V{k: v}`; hijos [tipo K, tipo V, KeyValue([k, v])...]. Devuelve "map[K]V"."""
-    for par in n.hijos[2:]:
-        visitar(az, par.hijos[0])
-        visitar(az, par.hijos[1])
-    return f"map[{nombre_tipo(n.hijos[0])}]{nombre_tipo(n.hijos[1])}"
+    for elemento in n.hijos[2:]:
+        visitar(az, elemento)
+    return modelo(az, f"map[{texto_tipo(n.hijos[0])}]{texto_tipo(n.hijos[1])}")
 
 
 
@@ -322,6 +427,9 @@ def tipo_literal(lexema: str) -> str:
     # un exponente (e en decimal, p en hexadecimal; la e de 0x1e es un dígito).
     if lexema.startswith(('"', "`")):
         return "string"
+    # Runas e imaginarios no están en la Tabla 9.
+    if lexema.startswith("'") or lexema.endswith("i"):
+        return ERROR
     if lexema in ("true", "false"):
         return "bool"
     hexadecimal = lexema[:2] in ("0x", "0X")
@@ -394,7 +502,7 @@ def conversion(az: Analizador, nodo: Nodo, esperado: str, recibido: str) -> bool
     if {esperado, recibido} != set(NUMERICOS):
         return False
 
-    # La sugerencia no propone `float64(x)`: la conversión explícita no está en la gramática así que el analizador rechazaría justo lo que se le sugiere al alumno.
+    # La sugerencia no propone `float64(x)`: la conversión explícita se acepta pero no se valida (tiene tipo error), así que un error dentro de ella pasaría sin aviso; usar operandos del mismo tipo sí lo revisa todo.
     if nodo.tipo == "BinaryExpr":
         mensaje = (f"No existe conversión implícita entre 'int' y 'float64': la operación "
                    f"'{nodo.dato}' mezcla un operando de tipo '{esperado}' con uno de tipo '{recibido}'.")
@@ -435,8 +543,24 @@ def condicion(az: Analizador, nodo: Nodo, estructura: str) -> None:
 # --- Nodos: asignaciones, for y literales
 
 def sem_AssignStmt(az: Analizador, n: Nodo) -> None:
-    """`x = v` o `x += v`; dato = operador, hijos [Ident, valor]. Con "=", llama a `asignar`."""
+    """`x = v` o `x += v`; dato = operador, hijos [Ident, valor]. Con "=", llama a `asignar`.
+
+    Con varios valores o un destino que no es un nombre (`a, b = b, a`,
+    `m[k] = v`) los hijos son Lhs y Rhs: solo se revisan los nombres.
+    """
     ident, valor = n.hijos
+    if ident.tipo != "Ident":
+        destinos = ident.hijos if ident.tipo == "Lhs" else [ident]
+        for v in valor.hijos if valor.tipo == "Rhs" else [valor]:
+            visitar(az, v)
+        for destino in destinos:
+            if destino.tipo != "Ident":
+                visitar(az, destino)
+                continue
+            simbolo = identificador(az, destino.dato, destino, usar=n.dato != "=")
+            if simbolo is not None:
+                es_constante(az, n, simbolo)
+        return
     recibido = visitar(az, valor)
     simbolo = identificador(az, ident.dato, ident, usar=n.dato != "=")
     if simbolo is None or es_constante(az, n, simbolo):
@@ -445,11 +569,17 @@ def sem_AssignStmt(az: Analizador, n: Nodo) -> None:
         asignar(az, n, ident.dato, simbolo.tipo, recibido, valor)
     elif ERROR not in (simbolo.tipo, recibido):
         # `x += v` es `x = x + v`: valen las reglas de `+` (o `-`) entre x y v.
-        operar(az, n, n.dato[0], simbolo.tipo, adaptar(az, valor, recibido, simbolo.tipo))
+        operar(az, n, n.dato[:-1], simbolo.tipo, adaptar(az, valor, recibido, simbolo.tipo))
 
 
 def sem_ShortVarDecl(az: Analizador, n: Nodo) -> None:
-    """`x := v`; hijos [Ident, valor]. Declara x con el tipo del valor (visitado antes de declarar)."""
+    """`x := v`; hijos [Ident, valor]. Declara x con el tipo del valor (visitado antes de declarar).
+
+    Con varios nombres los hijos son Names y Values (`a, b := f()`).
+    """
+    if n.hijos[0].tipo == "Names":
+        declarar_varios(az, n, n.hijos[0].hijos, None, n.hijos[1].hijos, ":=")
+        return
     ident, valor = n.hijos
     # Se visita antes de declarar para que `x := x + 1` busque la x de afuera y no la nueva, que todavía no existe (igual que en Go).
     tipo = visitar(az, valor)
@@ -462,6 +592,9 @@ def sem_ShortVarDecl(az: Analizador, n: Nodo) -> None:
 def sem_IncDecStmt(az: Analizador, n: Nodo) -> None:
     """`x++` / `x--`; hijos [Ident]. Revisa que x exista, no sea constante y sea un número."""
     ident = n.hijos[0]
+    if ident.tipo != "Ident":
+        visitar(az, ident)  # `a[i]++`, `p.x++`: no se modela
+        return
     # x++ lee x para sumarle 1, así que cuenta como uso.
     simbolo = identificador(az, ident.dato, ident)
     if simbolo is None or es_constante(az, n, simbolo):
@@ -489,13 +622,20 @@ def sem_ForStmt(az: Analizador, n: Nodo) -> None:
         visitar(az, inicio)  # declara i antes de usarla en la condición
         condicion(az, cond, "for")
         visitar(az, paso)
-    elif n.dato == "range":
+    elif n.dato.startswith("range"):
+        # "range" declara las variables (:=); "range =" asigna a unas que ya existen.
         clave, valor, coleccion, cuerpo = n.hijos
-        simbolo = identificador(az, coleccion.dato, coleccion)
-        tipo = simbolo.tipo if simbolo else ERROR
-        # Arreglos y slices dan (posición int, elemento); maps, (clave, valor). Otro tipo (int, string) queda en ERROR, no está en el alcance
-        for var, tipo_var in ((clave, tipo_clave(tipo)), (valor, tipo_elemento(tipo))):
-            if var.dato != "_":  # el identificador vacío descarta el valor
+        tipo = visitar(az, coleccion)
+        # Arreglos y slices dan (posición int, elemento); maps, (clave, valor);
+        # un int da 0..n-1. Otro tipo queda en ERROR, no está en el alcance.
+        clave_tipo = "int" if tipo == "int" else tipo_clave(tipo)
+        valor_tipo = ERROR if tipo == "int" else tipo_elemento(tipo)
+        for var, tipo_var in ((clave, clave_tipo), (valor, valor_tipo)):
+            if var.tipo != "Ident":
+                visitar(az, var)  # Empty o, con '=', un destino como m[k]
+            elif n.dato == "range =":
+                identificador(az, var.dato, var, usar=False)
+            elif var.dato != "_":  # el identificador vacío descarta el valor
                 declarar(az, var.dato, tipo_var, "Variable", var.linea, var)
     else:  # "infinito"
         cuerpo = n.hijos[0]
@@ -510,20 +650,22 @@ def sem_CompositeLit(az: Analizador, n: Nodo) -> str:
     Devuelve dato.
     """
     if n.dato.startswith("[]"):
-        elemento = tipo_elemento(n.dato)
+        elemento = modelo(az, tipo_elemento(n.dato))
         for valor in n.hijos:
             # Cada valor se guarda en un elemento de tipo T: un 8 dentro de []float64 es el mismo int→float64 implícito que en `var x float64 = 8`.
             conversion(az, valor, elemento, adaptar(az, valor, visitar(az, valor), elemento))
-        return n.dato
-    for par in n.hijos:
-        visitar(az, par.hijos[1])
+        return modelo(az, n.dato)
+    for elemento in n.hijos:
+        # En `P{campo: v}` la clave es un campo, no una variable; `P{1, 2}` no tiene claves.
+        visitar(az, elemento.hijos[1] if elemento.tipo == "KeyValue" else elemento)
     return ERROR  # structs no considerados, sus usos no se revisan
 
 
 def sem_UnaryExpr(az: Analizador, n: Nodo) -> str:
     """`!x` (bool), `-x` (tipo de x) o `&x` (ERROR: punteros no considerados); hijos [x]."""
     tipo = visitar(az, n.hijos[0])  # también cuenta el uso de x en `&x`
-    if n.dato == "&" or tipo == ERROR:
+    # Punteros (&x, *p) y canales (<-ch) no se modelan.
+    if n.dato in ("&", "*", "<-") or tipo == ERROR:
         return ERROR
     return "bool" if n.dato == "!" else tipo
 
@@ -610,6 +752,12 @@ def identificador(az: Analizador, nombre: str, nodo: Nodo, usar: bool = True) ->
         return None
 
     sim = buscar(az, nombre)
+    if sim is None and (nombre in PREDECLARADOS or nombre in az.tipos or az.importa_con_punto):
+        # Funciones integradas, nil, iota, nombres de tipos (conversiones como
+        # float64(x) o Edad(3)) y lo que trae un import con punto: existen,
+        # pero no se modelan.
+        return Simbolo(nombre=nombre, tipo=ERROR, categoria="Predeclarado",
+                       ambito="universo", linea=nodo.linea)
     if sim is None:
         reportar(
             az,
@@ -638,14 +786,23 @@ def identificador(az: Analizador, nombre: str, nodo: Nodo, usar: bool = True) ->
 
 def sem_ImportDecl(az: Analizador, n: Nodo) -> None:
     """`import "fmt"`; dato = '"fmt"'. Declara el paquete para que `fmt.Println` no dé error."""
-    nombre_paquete = n.dato.strip('"')
+    nombre_paquete = n.dato.strip('"`')
     if "/" in nombre_paquete:
         nombre_paquete = nombre_paquete.rsplit("/", 1)[-1]
+    if n.hijos:
+        # `import f "fmt"` se usa como f; con '_' o '.' no queda un nombre que usar.
+        nombre_paquete = n.hijos[0].dato
+        az.importa_con_punto = az.importa_con_punto or nombre_paquete == "."
+        if nombre_paquete in ("_", "."):
+            return
     declarar(az, nombre_paquete, "paquete", "Paquete", n.linea, n)
 
 
 def sem_Ident(az: Analizador, n: Nodo) -> str:
     """Uso de una variable; dato = nombre. Devuelve su tipo, o ERROR si no está declarada."""
+    if n.dato in ("true", "false") and buscar(az, n.dato) is None:
+        # Constantes predeclaradas de tipo bool, salvo que el programa las redeclare.
+        return "bool"
     sim = identificador(az, n.dato, n, usar=True)
     if sim is None:
         return ERROR
@@ -660,35 +817,60 @@ def sem_ParenExpr(az: Analizador, n: Nodo) -> str:
 
 
 def sem_ConstDecl(az: Analizador, n: Nodo) -> None:
-    """`const X = v`; dato = nombre, hijos [valor]."""
-    tipo_valor = visitar(az, n.hijos[0]) if n.hijos else ERROR
-    declarar(az, n.dato, tipo_valor, "Constante", n.linea)
+    """`const X = v`; dato = nombre, hijos [valor], [tipo, valor], [tipo] o [].
+
+    Sin valor (dentro de un grupo repite la expresión anterior, como con
+    iota) toma su tipo o ERROR.
+    """
+    tipo_nodo = n.hijos[0] if n.hijos and n.hijos[0].tipo in ("Type", "MapType") else None
+    valor = n.hijos[-1] if n.hijos and n.hijos[-1] is not tipo_nodo else None
+    recibido = visitar(az, valor) if valor else ERROR
+    esperado = nombre_tipo(tipo_nodo, az) if tipo_nodo else None
+    if esperado and valor is not None:
+        asignar(az, n, n.dato, esperado, recibido, valor)
+    declarar(az, n.dato, esperado or recibido, "Constante", n.linea)
 
 
 def sem_ArrayLit(az: Analizador, n: Nodo) -> str:
     """`[N]T{...}`; dato = "[N]T", hijos [Type, valores...]. Devuelve dato."""
-    tipo_elem = nombre_tipo(n.hijos[0]) if n.hijos else ERROR
+    tipo_elem = nombre_tipo(n.hijos[0], az) if n.hijos else ERROR
     for elem in n.hijos[1:]:
         tipo_item = visitar(az, elem)
         if tipo_item != ERROR and tipo_elem != ERROR:
             asignar(az, elem, n.dato, tipo_elem, tipo_item, elem)
-    return n.dato
+    return modelo(az, n.dato)
 
 
 def sem_IfStmt(az: Analizador, n: Nodo) -> None:
-    """`if c {} else ...`; hijos [cond, Block, (Block | IfStmt)?]. La condición va a `condicion`."""
-    if len(n.hijos) < 2:
+    """`if c {} else ...`; hijos [cond, Block, (Block | IfStmt)?]. La condición va a `condicion`.
+
+    Con sentencia inicial (`if x := f(); x > 0`) el primer hijo es Init, y lo
+    que declara vive en el ámbito del if y sus ramas.
+    """
+    if n.hijos and n.hijos[0].tipo == "Init":
+        abrir(az, "if")
+        for sentencia in n.hijos[0].hijos:
+            visitar(az, sentencia)
+        _ramas_if(az, n.hijos[1:])
+        cerrar(az)
+    else:
+        _ramas_if(az, n.hijos)
+
+
+def _ramas_if(az: Analizador, hijos: list[Nodo]) -> None:
+    """Revisa [cond, Block, else?] de un if."""
+    if len(hijos) < 2:
         return
 
-    condicion(az, n.hijos[0], "if")
+    condicion(az, hijos[0], "if")
 
     abrir(az, "if")
-    for sentencia in n.hijos[1].hijos:
+    for sentencia in hijos[1].hijos:
         visitar(az, sentencia)
     cerrar(az)
 
-    if len(n.hijos) == 3:
-        rama_else = n.hijos[2]
+    if len(hijos) == 3:
+        rama_else = hijos[2]
         if rama_else.tipo == "IfStmt":
             visitar(az, rama_else)
         else:
@@ -706,20 +888,32 @@ def sem_SwitchStmt(az: Analizador, n: Nodo) -> None:
     """
     if not n.hijos:
         return
+    if n.hijos[0].tipo == "Init":
+        # `switch x := f(); x {`: x vive en el ámbito del switch.
+        abrir(az, "switch")
+        for sentencia in n.hijos[0].hijos:
+            visitar(az, sentencia)
+        sem_SwitchStmt(az, Nodo(n.tipo, n.dato, n.linea, n.hijos[1:]))
+        cerrar(az)
+        return
 
+    # Sin expresión (`switch {`) el primer hijo es Empty y da ERROR: los case no se comparan.
     tipo_switch = visitar(az, n.hijos[0])
 
     for clausula in n.hijos[1:]:
         if clausula.dato == "case":
-            tipo_caso = adaptar(az, clausula.hijos[0], visitar(az, clausula.hijos[0]), tipo_switch)
-            if tipo_switch != ERROR and tipo_caso != ERROR and tipo_switch != tipo_caso:
-                reportar(
-                    az,
-                    "Operaciones permitidas",
-                    clausula.hijos[0],
-                    f"El valor del 'case' es de tipo '{tipo_caso}', pero la expresión del 'switch' es '{tipo_switch}'.",
-                    f"Usa un valor de tipo '{tipo_switch}' en este caso.",
-                )
+            cabeza = clausula.hijos[0]
+            # `case 1, 2:` llega como ExprList con cada valor.
+            for valor in cabeza.hijos if cabeza.tipo == "ExprList" else [cabeza]:
+                tipo_caso = adaptar(az, valor, visitar(az, valor), tipo_switch)
+                if tipo_switch != ERROR and tipo_caso != ERROR and tipo_switch != tipo_caso:
+                    reportar(
+                        az,
+                        "Operaciones permitidas",
+                        valor,
+                        f"El valor del 'case' es de tipo '{tipo_caso}', pero la expresión del 'switch' es '{tipo_switch}'.",
+                        f"Usa un valor de tipo '{tipo_switch}' en este caso.",
+                    )
             abrir(az, "case")
             for sentencia in clausula.hijos[1:]:
                 visitar(az, sentencia)
@@ -821,6 +1015,19 @@ def operar(az: Analizador, n: Nodo, op: str, izq: str, der: str) -> str:
         )
         return ERROR
 
+    # 4. Operadores de bits y desplazamientos: solo entre enteros, dan int.
+    if op in ("|", "^", "&", "&^", "<<", ">>"):
+        if izq == "int" and der == "int":
+            return "int"
+        reportar(
+            az,
+            "Operaciones permitidas",
+            n,
+            f"Operación '{op}' inválida entre operandos de tipo '{izq}' y '{der}'.",
+            f"El operador '{op}' solo se aplica entre números enteros ('int').",
+        )
+        return ERROR
+
     if op in ("-", "*", "/", "%"):
         if op == "%" and (izq != "int" or der != "int"):
             reportar(
@@ -892,7 +1099,8 @@ def argumentos_llamada(az: Analizador, n: Nodo, recibidos: list[str]) -> None:
     """Regla Llamadas a funciones: los argumentos de `f(...)` coinciden en cantidad y tipo con sus parámetros."""
     nombre = n.dato
     esperados = az.parametros[nombre]
-    if ERROR in recibidos:
+    # ERROR en un parámetro: variádico o de un tipo fuera de la Tabla 9.
+    if ERROR in recibidos or ERROR in esperados:
         return
     # `f(g())` con g de varios retornos pasa todos sus valores como argumentos.
     if len(recibidos) == 1 and len(esperados) > 1 and recibidos[0] == tupla(esperados):
@@ -936,3 +1144,93 @@ def sin_usar(az: Analizador) -> None:
                      f"Usa '{sim.nombre}' o quita su declaración; en un for range, "
                      "cambia la variable que no necesitas por '_'.", texto=sim.nombre)
 
+
+
+# ===========================================================================
+# Formas de la gramática completa de Go
+# ===========================================================================
+# El sintáctico acepta toda la especificación; aquí solo se registran los
+# nombres que declaran las formas nuevas para no dar errores falsos de
+# Identificadores. Lo que no se modela toma el tipo ERROR.
+
+# Identificadores del bloque universo (spec §Predeclared identifiers) además
+# de true y false, que tienen token propio.
+PREDECLARADOS = frozenset({
+    "any", "bool", "byte", "comparable", "complex64", "complex128", "error",
+    "float32", "float64", "int", "int8", "int16", "int32", "int64", "rune",
+    "string", "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+    "iota", "nil",
+    "append", "cap", "clear", "close", "complex", "copy", "delete", "imag",
+    "len", "make", "max", "min", "new", "panic", "print", "println", "real",
+    "recover",
+})
+
+
+def declarar_varios(az: Analizador, n: Nodo, nombres: list[Nodo], tipo_nodo: Nodo | None,
+                    valores: list[Nodo], clase: str) -> None:
+    """Declara varios nombres a la vez: `a, b := f()`, `var a, b = 1, 2`, `const a, b = ...`.
+
+    Cada nombre toma el tipo de su valor; con un solo valor de una función
+    de varios resultados, el de cada resultado; si no se puede saber, ERROR.
+    Con ':=' un nombre que ya existe en el mismo ámbito se reutiliza, como en Go.
+    """
+    tipos = [visitar(az, v) for v in valores]
+    if len(valores) == 1 and len(nombres) > 1 and valores[0].tipo == "CallExpr" \
+            and len(az.firmas.get(valores[0].dato, [])) == len(nombres):
+        tipos = az.firmas[valores[0].dato]
+    elif len(tipos) != len(nombres):
+        tipos = [ERROR] * len(nombres)
+    esperado = nombre_tipo(tipo_nodo, az) if tipo_nodo else None
+    categoria = "Constante" if clase == "const" else "Variable"
+    for ident, tipo in zip(nombres, tipos):
+        if ident.dato == "_":
+            continue
+        if clase == ":=" and ident.dato in az.ambito.simbolos:
+            identificador(az, ident.dato, ident, usar=False)
+            continue
+        if esperado and tipo:
+            asignar(az, n, ident.dato, esperado, tipo)
+        nodo = ident if categoria == "Variable" else None
+        declarar(az, ident.dato, esperado or tipo or ERROR, categoria, ident.linea, nodo)
+
+
+def sem_ValueSpec(az: Analizador, n: Nodo) -> None:
+    """`var a, b = f()` o `const a, b = ...` con distinta cantidad de nombres y valores.
+
+    dato = "var" o "const"; hijos [Names, tipo?, Values?].
+    """
+    tipo_nodo = next((h for h in n.hijos if h.tipo in ("Type", "MapType")), None)
+    valores = next((h.hijos for h in n.hijos if h.tipo == "Values"), [])
+    declarar_varios(az, n, n.hijos[0].hijos, tipo_nodo, valores, n.dato)
+
+
+def sem_TypeSwitchStmt(az: Analizador, n: Nodo) -> None:
+    """`switch v := x.(type) { case T: ... }`: v existe en cada case con tipo ERROR.
+
+    hijos [Init?, TypeSwitchGuard(dato = v o ""), CaseClause...].
+    """
+    abrir(az, "switch")
+    hijos = n.hijos
+    if hijos[0].tipo == "Init":
+        for sentencia in hijos[0].hijos:
+            visitar(az, sentencia)
+        hijos = hijos[1:]
+    guarda, clausulas = hijos[0], hijos[1:]
+    visitar(az, guarda.hijos[0])
+    for clausula in clausulas:
+        abrir(az, clausula.dato)
+        if guarda.dato and guarda.dato != "_":
+            declarar(az, guarda.dato, ERROR, "Variable", guarda.linea)
+        # Los valores de un case son tipos: no se buscan como variables.
+        for sentencia in clausula.hijos[1:] if clausula.dato == "case" else clausula.hijos:
+            visitar(az, sentencia)
+        cerrar(az)
+    cerrar(az)
+
+
+def sem_CommClause(az: Analizador, n: Nodo) -> None:
+    """Un case de select; lo que declara (`case v := <-ch:`) vive solo en ese case."""
+    abrir(az, n.dato)
+    for hijo in n.hijos:
+        visitar(az, hijo)
+    cerrar(az)

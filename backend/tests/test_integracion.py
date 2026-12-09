@@ -27,14 +27,19 @@ ERRORES_ESPERADOS = {
     "algoritmo1_errorsem2.go": ("sem", 30),
     "algoritmo2_error1.go": ("lex", 36),
     "algoritmo2_error2.go": ("lex", 39),
-    "algoritmo2_errorsyn1.go": ("syn", 26),
+    # La línea 26 (`for _, nota = range notas`) es sintaxis válida de Go:
+    # el primer error sintáctico es el for clásico de la línea 62.
+    "algoritmo2_errorsyn1.go": ("syn", 62),
     "algoritmo2_errorsyn2.go": ("syn", 21),
     "algoritmo2_errorsem1.go": ("sem", 34),
     "algoritmo2_errorsem2.go": ("sem", 30),
-    # `~` y `|` son operadores de Go: el léxico los acepta y el error
-    # aparece en el sintáctico, que no tiene reglas para ellos.
+    # `~` y `|` son operadores de Go: el léxico los acepta. `~` solo va en
+    # las restricciones de un genérico, así que `~turno` es un error
+    # sintáctico. `turno >= 1 | turno <= 3` es sintaxis válida (`|` va antes
+    # que las comparaciones): el semántico encuentra la variable sin usar de
+    # la línea 7 y la comparación de un bool con un int de la línea 14.
     "algoritmo3_error1.go": ("syn", 16),
-    "algoritmo3_error2.go": ("syn", 14),
+    "algoritmo3_error2.go": ("sem", 7),
     "algoritmo3_errorsyn1.go": ("syn", 6),
     "algoritmo3_errorsyn2.go": ("syn", 5),
     "algoritmo3_errorsem1.go": ("sem", 8),

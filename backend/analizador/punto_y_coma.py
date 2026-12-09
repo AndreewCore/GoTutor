@@ -3,7 +3,7 @@
 Go separa las sentencias con ';', pero casi nunca se escribe: el lexer lo
 inserta al final de una línea cuyo último token es
 
-  - un identificador (también `int`, `true`... que aquí tienen token propio),
+  - un identificador,
   - un literal entero, flotante, imaginario, de runa o de cadena,
   - una de las palabras clave break, continue, fallthrough o return,
   - uno de los operadores ++ o --, o un cierre ), ] o }.
@@ -22,8 +22,7 @@ import ply.lex as lex
 
 # Tokens tras los cuales un salto de línea cierra la sentencia.
 _CIERRAN_LINEA = frozenset({
-    "ID", "TIPO_INT", "TIPO_FLOAT", "TIPO_STRING", "TIPO_BOOL", "TRUE", "FALSE",
-    "ENTERO", "DECIMAL", "IMAGINARIO", "RUNA", "CADENA",
+    "ID", "ENTERO", "DECIMAL", "IMAGINARIO", "RUNA", "CADENA",
     "BREAK", "CONTINUE", "FALLTHROUGH", "RETURN",
     "INCREMENTO", "DECREMENTO", "PAREN_DER", "CORCHETE_DER", "LLAVE_DER",
 })
