@@ -23,8 +23,10 @@ GoTutor/
 │   ├── analizador/
 │   │   ├── lexico.py         análisis léxico (ply.lex)
 │   │   ├── sintactico.py     análisis sintáctico + AST (ply.yacc)
-│   │   ├── semantico.py      análisis semántico + tabla de símbolos
+│   │   ├── semantico/        análisis semántico + tabla de símbolos (un módulo por tema)
+│   │   │   └── paquetes/     resúmenes de la biblioteca estándar (fmt, strings, strconv...)
 │   │   └── modelos.py        contrato de datos con la interfaz (no cambiar campos)
+│   ├── herramientas/stubs/   genera los resúmenes de paquetes con go/types
 │   ├── servicio.py           ejecuta las 3 fases en orden y arma el JSON
 │   ├── bitacora.py           escribe los logs de cada fase en logs/
 │   ├── app.py                API Flask (POST /api/analizar)
@@ -82,7 +84,9 @@ Pruebas: `cd backend && python -m unittest -v`.
   mensajes de error. Si `gofmt` está instalado, compara con el parser oficial
   de Go (`tests/datos/toda_la_sintaxis.go`).
 - `test_semantico.py`: las seis reglas de la Tabla 11, las validaciones
-  posteriores, los tipos de los literales y la tabla de símbolos.
+  posteriores, un caso por cada regla de la especificación, los tipos de los
+  literales y la tabla de símbolos. Cada fragmento da el mismo veredicto que
+  `go build`.
 - `test_integracion.py`: las tres fases reales sobre `algoritmos/`. Los
   válidos pasan todo y cada archivo de errores falla en su fase y línea.
 - `test_api.py`, `test_contrato.py`, `test_concurrencia.py`, `test_bitacora.py`:
@@ -93,9 +97,7 @@ Pruebas: `cd backend && python -m unittest -v`.
 - `test_ejemplos.py`: cada ejemplo de la vista Ejemplos debe fallar en la fase
   y línea que declara (necesita Node para leer `ejemplos.js`).
 
-Lo esperado es `OK (expected failures=6)`. Esas seis pruebas de
-`test_semantico.py` documentan diferencias conocidas con Go: si una empieza a
-pasar, unittest la reporta como *unexpected success* y hay que quitarle la marca.
+Lo esperado es `OK`.
 
 ## Avance 1: analizador léxico
 
@@ -167,7 +169,7 @@ compilador también rechaza.
 
 ## Avance 3: analizador semántico
 
-**Estado: completo.** El analizador semántico (`backend/analizador/semantico.py`)
+**Estado: completo.** El analizador semántico (`backend/analizador/semantico/`)
 recorre el árbol del sintáctico, llena la tabla de símbolos con sus ámbitos
 (global, función, `if`, `for`…) y aplica las seis reglas semánticas de la
 Tabla 11 del documento. Solo corre si el léxico y el sintáctico terminaron sin
@@ -207,35 +209,79 @@ cd backend
 python probar_semantico.py ../algoritmos/algoritmo2_errorsem2.go -u Danilogb18
 ```
 
-Lo que no se considera está listado al inicio de `semantico.py`. Entre otras
-cosas, no se revisan los structs y sus métodos ni las llamadas a paquetes
-(`fmt.Println`). Para no dar errores en cascada, una expresión que tuvo un
-error o que usa algo no considerado tiene el tipo `error`, y las reglas no se
-aplican sobre ella.
+En la versión de la sustentación quedaban fuera los structs, los métodos y las
+llamadas a paquetes; desde entonces el semántico sigue toda la especificación
+(ver abajo). Para no dar errores en cascada, una expresión que ya tuvo un
+error no se vuelve a revisar.
 
 ### Después de la sustentación
 
-Validaciones agregadas sobre `v0.3.1` (último bloque de `semantico.py`,
-pruebas en `backend/tests/test_semantico.py`):
+El semántico se reescribió para seguir toda la especificación de Go, con la
+organización de `go/types`: `backend/analizador/semantico/` tiene un módulo
+por tema (tipos, constantes, declaraciones, expresiones, sentencias, funciones
+integradas, genéricos y paquetes), y su encabezado explica el recorrido. Las
+seis reglas de la Tabla 11 conservan sus mensajes; las demás validaciones usan
+una regla por tema:
 
-- **Llamadas a funciones**: la cantidad y el tipo de los argumentos coinciden
-  con los parámetros. Una función se puede llamar antes de su declaración,
-  como en Go.
-- **Asignación compuesta e incremento**: `x += v` y `x -= v` siguen las reglas
-  de `+` y `-`, y `x++` / `x--` solo se aplican a números.
-- **Constantes**: no se les asigna un valor nuevo ni se incrementan.
-- **Declaraciones sin usar**: variables locales y paquetes importados que
-  nunca se usan, que Go no compila.
-- **Constantes enteras sin tipo**: `var x float64 = 0` y `x * 2` con `x`
-  float64 son válidos, como en Go. La regla de Conversión sigue reportando un
-  valor que ya es `int` (una variable o una llamada).
-- **Gramática completa**: las formas nuevas del sintáctico declaran sus nombres
-  (`a, b := f()`, `var (...)`, resultados con nombre, `if x := f(); ...`,
-  type switch, `select`) y las funciones integradas (`len`, `append`, `make`),
-  `nil` e `iota` existen, así que no hay errores falsos. Los operadores de bits
-  (`|`, `&`, `^`, `&^`, `<<`, `>>`) siguen la regla de Operaciones permitidas
-  (solo enteros). Los tipos fuera de la Tabla 9 (`int64`, `*T`, `chan T`,
-  genéricos) tienen el tipo `error` y no se revisan.
+- **Llamadas a funciones**: cantidad y tipo de los argumentos, funciones
+  variádicas (`f(xs...)`) y llamadas que pasan varios resultados (`f(g())`).
+- **Constantes**: no se les asigna, sus valores son constantes y `iota` solo
+  existe en un `const`.
+- **Declaraciones sin usar**: variables locales, imports y la variable de un
+  type switch que nunca se usan.
+- **Redeclaración**: un nombre repetido en el mismo bloque, en una firma o en
+  el nivel superior.
+- **Declaración corta**: `:=` declara al menos una variable nueva y no repite
+  nombres.
+- **Asignaciones**: igual cantidad de valores y destinos (`a, b := f()`), y el
+  destino se puede asignar (no un `string[i]` ni un campo de un valor en un map).
+- **Sentencias terminantes**: una función con resultados termina en `return`,
+  `panic`, un `for` sin condición o un `if`/`switch` que cubren todos los casos;
+  se señala en la llave que la cierra.
+- **Etiquetas**: definidas, usadas, de un `for`/`switch`/`select` que contiene
+  el `break` o `continue`, y `goto` sin saltar dentro de un bloque ni por encima
+  de una declaración.
+- **Identificador vacío**: `_` no se lee como valor.
+- **Funciones main e init**: el paquete `main` declara `func main()`, y `main` e
+  `init` no tienen parámetros ni resultados.
+- **Representación de constantes**: una constante cabe en su tipo
+  (`var b byte = 300`), con aritmética exacta como el compilador.
+- **Declaraciones de tipo**: campos repetidos, tipos que se contienen a sí
+  mismos, claves de map comparables y longitudes de arreglo constantes.
+- **Métodos**: el receptor es un tipo de este paquete, sin métodos repetidos ni
+  métodos que choquen con un campo, y el receptor puntero se puede direccionar.
+- **Selectores**, **Índices** y **Literales compuestos**: campos y métodos que
+  existen (también promovidos por campos embebidos), índices enteros dentro de
+  rango, y literales con los campos, claves y cantidad de elementos correctos.
+- **Funciones integradas**: `len`, `cap`, `append`, `make`, `new`, `copy`,
+  `delete`, `clear`, `close`, `min`, `max`, `complex`, `real`, `imag`, `panic`,
+  `recover` y `print`, con sus tipos; y el resultado de `append` no se descarta.
+- **Paquetes**: nombres exportados que existen en el paquete e imports
+  repetidos. Los paquetes conocidos (`fmt`, `strings`, `strconv`, `math`,
+  `errors`, `os`, `sort`, `unicode`, `unicode/utf8`, `time`, `math/rand`,
+  `bufio`, `io`, `bytes`, `sync`, `slices`, `maps`, `iter`) se leen de
+  resúmenes generados con `go/types`
+  (`go run herramientas/stubs/main.go analizador/semantico/paquetes fmt ...`);
+  de otro paquete no se revisa lo que se usa.
+- **Interfaces**: un tipo implementa la interfaz a la que se asigna, y una
+  aserción `x.(T)` se aplica a una interfaz y puede cumplirse.
+- **Genéricos**: argumentos de tipo que cumplen la restricción, inferencia en
+  las llamadas e interfaces con uniones (`~int | ~float64`) solo como restricción.
+- **Canales**: envío y recepción según la dirección del canal (`chan<-`, `<-chan`).
+- **Inicialización**: una constante o variable de nivel superior no depende de
+  sí misma.
+
+Además, el tipo de cada expresión es el de Go: `int64`, `rune`, punteros,
+structs, maps, funciones y genéricos se revisan como `int` y `float64`, y las
+constantes sin tipo siguen sus reglas (`var x float64 = 1` es válido,
+`var i int = 1e3` también).
+
+Se comparó con el compilador sobre las pruebas de Go (`/usr/lib/go/test`): de
+los 1462 programas que compilan, ninguno da errores semánticos (salvo uno que
+necesita un segundo archivo), y de los errores marcados en los archivos
+`errorcheck`, el semántico detecta el 86% en la misma línea. Lo que falta son
+mayormente mensajes de otras etapas del compilador (inlining, escape) y
+casos raros, como interfaces recursivas anónimas.
 
 ## Logs
 

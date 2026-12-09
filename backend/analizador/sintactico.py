@@ -6,7 +6,7 @@ Contrato (ver modelos.py):
     analizar_sintactico(codigo: str) -> tuple[Nodo | None, list[ErrorAnalisis]]
 
 El árbol que se devuelve es el que se dibuja en la interfaz y el que recibe
-semantico.py: siempre objetos `Nodo`, no tuplas.
+el semántico (semantico/): siempre objetos `Nodo`, no tuplas.
 
 La gramática sigue la especificación de Go (https://go.dev/ref/spec): archivo
 e importaciones, declaraciones (const, var, type, func y métodos, con
@@ -120,9 +120,16 @@ def _texto_expr(e: Nodo) -> str:
     return "…"
 
 
-def _tipo(texto: str, linea: int, hijos=()) -> Nodo:
-    """Nodo Type con el texto completo del tipo (lo compara el semántico)."""
-    return Nodo("Type", texto, linea, list(hijos))
+def _tipo(texto: str, linea: int, hijos=(), clase: str = "nombre") -> Nodo:
+    """Nodo Type con el texto completo del tipo.
+
+    `clase` (nombre, generico, arreglo, slice, puntero, func, chan, struct,
+    interfaz, union, tilde o variadico) le dice al semántico cómo leer los
+    hijos sin interpretar el texto; no se dibuja en el árbol.
+    """
+    t = Nodo("Type", texto, linea, list(hijos))
+    t.clase = clase
+    return t
 
 
 def _sin_nulos(nodos) -> list[Nodo]:
@@ -246,7 +253,19 @@ def p_decl_const(p):
             _error(s["nombres"][0][1], s["columna"],
                    f"La constante '{nombre}' tiene tipo pero no valor.",
                    f"Escribe 'const {nombre} {_texto(s['tipo'])} = <valor>'.")
-    p[0] = [n for s in specs for n in _armar_spec("const", s, linea)]
+    # Cada spec de un grupo conoce su posición (iota) y, si no tiene valores,
+    # repite el tipo y las expresiones de la última que sí los tenía.
+    nodos, anterior = [], None
+    for iota, s in enumerate(specs):
+        if s["valores"] is not None:
+            anterior = s
+        for posicion, n in enumerate(_armar_spec("const", s, linea)):
+            n.iota = iota
+            if s["valores"] is None and anterior is not None:
+                # El nombre en la posición i repite la expresión i de la anterior.
+                n.implicito = (anterior["tipo"], anterior["valores"], posicion)
+            nodos.append(n)
+    p[0] = nodos
 
 
 def p_specs_const(p):
@@ -438,12 +457,12 @@ def _expr_a_tparam(e: Nodo) -> tuple[str | None, Nodo | None]:
     if e.tipo == "BinaryExpr" and e.dato == "*" and e.hijos[0].tipo == "Ident":
         base = _expr_a_tipo(e.hijos[1])
         if base is not None:
-            return e.hijos[0].dato, _tipo("*" + _texto(base), e.linea, [base])
+            return e.hijos[0].dato, _tipo("*" + _texto(base), e.linea, [base], "puntero")
     if e.tipo == "BinaryExpr" and e.dato == "|":
         nombre, izq = _expr_a_tparam(e.hijos[0])
         der = _expr_a_tipo(e.hijos[1])
         if nombre and izq is not None and der is not None:
-            return nombre, _tipo(f"{_texto(izq)} | {_texto(der)}", e.linea, [izq, der])
+            return nombre, _tipo(f"{_texto(izq)} | {_texto(der)}", e.linea, [izq, der], "union")
     return None, None
 
 
@@ -466,7 +485,7 @@ def p_restriccion(p):
     if len(p) == 2:
         p[0] = p[1]
     else:
-        p[0] = _tipo(f"{_texto(p[1])} | {_texto(p[3])}", p.lineno(2), [p[1], p[3]])
+        p[0] = _tipo(f"{_texto(p[1])} | {_texto(p[3])}", p.lineno(2), [p[1], p[3]], "union")
 
 
 def p_termino(p):
@@ -477,7 +496,7 @@ def p_termino(p):
                     | arreglo_t
                     | TILDE tipo"""
     # ~T: cualquier tipo cuyo tipo subyacente sea T.
-    p[0] = p[1] if len(p) == 2 else _tipo("~" + _texto(p[2]), p.lineno(1), [p[2]])
+    p[0] = p[1] if len(p) == 2 else _tipo("~" + _texto(p[2]), p.lineno(1), [p[2]], "tilde")
 
 
 # ===========================================================================
@@ -598,14 +617,16 @@ def p_nombre_y_corchetes(p):
     # (True, tipo) o (False, argumentos de tipo).
     linea = p.lineno(1)
     if len(p) == 4:
-        t = _tipo("[]" + _texto(p[3]), linea)
+        t = _tipo("[]" + _texto(p[3]), linea, clase="slice")
         t.elemento = p[3]
         p[0] = (True, t)
     elif len(p) == 6:
         if len(p[2]) != 1:
             _error_en(p, 1, "La longitud de un arreglo es una sola expresión: [N]T.",
                       "Quita las comas entre los corchetes.")
-        p[0] = (True, _tipo(f"[{_texto_expr(p[2][0])}]{_texto(p[5])}", linea, [p[5]]))
+        t = _tipo(f"[{_texto_expr(p[2][0])}]{_texto(p[5])}", linea, [p[5]], "arreglo")
+        t.largo = p[2][0]
+        p[0] = (True, t)
     else:
         p[0] = (False, p[2])
 
@@ -628,11 +649,11 @@ def _expr_a_tipo(e: Nodo) -> Nodo | None:
         return _expr_a_tipo(e.hijos[0])
     if e.tipo == "UnaryExpr" and e.dato == "*":
         base = _expr_a_tipo(e.hijos[0])
-        return _tipo("*" + _texto(base), e.linea, [base]) if base else None
+        return _tipo("*" + _texto(base), e.linea, [base], "puntero") if base else None
     if e.tipo == "BinaryExpr" and e.dato == "|":
         izq, der = _expr_a_tipo(e.hijos[0]), _expr_a_tipo(e.hijos[1])
         if izq and der:
-            return _tipo(f"{_texto(izq)} | {_texto(der)}", e.linea, [izq, der])
+            return _tipo(f"{_texto(izq)} | {_texto(der)}", e.linea, [izq, der], "union")
         return None
     if e.tipo == "IndexExpr":
         base = Nodo("Ident", e.dato, e.linea) if e.dato else e.hijos[0]
@@ -653,12 +674,12 @@ def _generico(nombre: str, args: list[Nodo], linea: int) -> Nodo:
                    "Escribe tipos como argumentos: Lista[int], Par[string, bool].")
             t = _tipo(_texto_expr(a), a.linea)
         tipos.append(t)
-    return _tipo(f"{nombre}[{', '.join(_texto(t) for t in tipos)}]", linea, tipos)
+    return _tipo(f"{nombre}[{', '.join(_texto(t) for t in tipos)}]", linea, tipos, "generico")
 
 
 def _variadico(tipo: Nodo, linea: int) -> Nodo:
     """Tipo de un parámetro variádico `...T`."""
-    t = _tipo("..." + _texto(tipo), linea, [tipo])
+    t = _tipo("..." + _texto(tipo), linea, [tipo], "variadico")
     t.variadico = True
     return t
 
@@ -743,7 +764,7 @@ def p_nombre_tipo_calificado(p):
 
 def p_tipo_generico(p):
     """tipo_generico : nombre_tipo CORCHETE_IZQ lista_tipos coma_opc CORCHETE_DER"""
-    p[0] = _tipo(f"{_texto(p[1])}[{', '.join(_texto(t) for t in p[3])}]", p.lineno(1), p[3])
+    p[0] = _tipo(f"{_texto(p[1])}[{', '.join(_texto(t) for t in p[3])}]", p.lineno(1), p[3], "generico")
 
 
 def p_lista_tipos(p):
@@ -767,13 +788,14 @@ def p_tipo_literal(p):
 
 def p_arreglo_t(p):
     """arreglo_t : CORCHETE_IZQ expresion CORCHETE_DER tipo"""
-    p[0] = _tipo(f"[{_texto_expr(p[2])}]{_texto(p[4])}", p.lineno(1), [p[4]])
+    p[0] = _tipo(f"[{_texto_expr(p[2])}]{_texto(p[4])}", p.lineno(1), [p[4]], "arreglo")
+    p[0].largo = p[2]
 
 
 def p_slice_t(p):
     """slice_t : CORCHETE_IZQ CORCHETE_DER tipo"""
     # Sin hijos, como en el avance 2: el texto ya dice el tipo del elemento.
-    p[0] = _tipo("[]" + _texto(p[3]), p.lineno(1))
+    p[0] = _tipo("[]" + _texto(p[3]), p.lineno(1), clase="slice")
     p[0].elemento = p[3]
 
 
@@ -784,12 +806,14 @@ def p_map_t(p):
 
 def p_tipo_puntero(p):
     """tipo_puntero : POR tipo"""
-    p[0] = _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]])
+    p[0] = _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]], "puntero")
 
 
 def p_tipo_func(p):
     """tipo_func : FUNC firma"""
-    p[0] = _tipo("func" + _texto_firma(p[2]), p.lineno(1))
+    p[0] = _tipo("func" + _texto_firma(p[2]), p.lineno(1), clase="func")
+    # Sin hijos, como antes; el semántico lee la firma con la forma de FuncDecl.
+    p[0].firma = _hijos_firma(p[2])
 
 
 def _texto_firma(firma: dict) -> str:
@@ -816,7 +840,7 @@ def p_tipo_chan(p):
         texto = "chan<- " + _texto(p[3])
     else:
         texto = "<-chan " + _texto(p[3])
-    p[0] = _tipo(texto, p.lineno(1), [p[len(p) - 1]])
+    p[0] = _tipo(texto, p.lineno(1), [p[len(p) - 1]], "chan")
 
 
 def p_tipo_elemento_chan(p):
@@ -846,7 +870,7 @@ def p_llave(p):
 def p_struct_t(p):
     """struct_t : STRUCT llave campos LLAVE_DER"""
     texto = "struct{" + "; ".join(f"{c.dato} {_texto(c.hijos[0])}".strip() for c in p[3]) + "}"
-    p[0] = _tipo(texto, p.lineno(1), p[3])
+    p[0] = _tipo(texto, p.lineno(1), p[3], "struct")
     p[0].es_struct = True
 
 
@@ -879,6 +903,7 @@ def p_campo_corchete(p):
         p[0] = [Nodo("Field", p[1], p.lineno(1), [tipo, *p[3]])]
     else:
         p[0] = [Nodo("Field", p[1], p.lineno(1), [_generico(p[1], tipo, p.lineno(1)), *p[3]])]
+        p[0][0].embebido = True
 
 
 def p_campo_embebido(p):
@@ -887,9 +912,11 @@ def p_campo_embebido(p):
              | POR nombre_tipo tag
              | POR tipo_generico tag"""
     # El nombre de un campo embebido es el de su tipo.
-    tipo = p[1] if len(p) == 3 else _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]])
+    tipo = p[1] if len(p) == 3 else _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]], "puntero")
     nombre = _texto(p[len(p) - 2]).split("[")[0].split(".")[-1]
     p[0] = [Nodo("Field", nombre, p.lineno(1), [tipo, *p[len(p) - 1]])]
+    # `A A` (campo A de tipo A) y `A` (embebido) quedan iguales en el árbol: esta marca los distingue.
+    p[0][0].embebido = True
 
 
 def p_tag(p):
@@ -901,7 +928,7 @@ def p_tag(p):
 def p_tipo_interfaz(p):
     """tipo_interfaz : INTERFACE llave elementos_interfaz LLAVE_DER"""
     texto = "interface{" + "; ".join(_texto(e) for e in p[3]) + "}"
-    p[0] = _tipo(texto, p.lineno(1), p[3])
+    p[0] = _tipo(texto, p.lineno(1), p[3], "interfaz")
 
 
 def p_elementos_interfaz(p):
@@ -1035,7 +1062,7 @@ def p_puntero_arg(p):
     """puntero_arg : POR tipo_arg"""
     # *[]int, **struct{}...: un puntero a un tipo que no es un nombre. `*T`
     # con T un nombre se lee como la expresión `*T`, como hace go/parser.
-    p[0] = _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]])
+    p[0] = _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]], "puntero")
 
 
 def p_selector(p):
@@ -1145,6 +1172,7 @@ def p_lista_expr(p):
 def p_func_literal(p):
     """func_literal : FUNC firma llave lista_sentencias LLAVE_DER"""
     cuerpo = Nodo("Block", "", p.lineno(3), _sin_nulos(p[4]))
+    cuerpo.linea_fin = p.lineno(5)
     p[0] = Nodo("FuncLit", "func", p.lineno(1), [*_hijos_firma(p[2]), cuerpo])
 
 
@@ -1161,6 +1189,7 @@ def p_literal_arreglo_implicito(p):
     """literal_compuesto : CORCHETE_IZQ PUNTOS_SUSPENSIVOS CORCHETE_DER tipo llave cuerpo_literal LLAVE_DER"""
     # [...]T{...}: el tamaño es la cantidad de elementos.
     p[0] = Nodo("ArrayLit", f"[...]{_texto(p[4])}", p.lineno(1), [p[4], *p[6]])
+    p[0].tipo_lit = None
 
 
 def p_literal_con_nombre(p):
@@ -1179,6 +1208,8 @@ def p_literal_con_nombre(p):
         _error_en(p, 2, "Antes de '{' tiene que ir el tipo del literal (Persona{...}, []int{...}).",
                   "Revisa la expresión antes de '{'; si es el cuerpo de un bloque, falta un salto de línea o un ';'.")
     p[0] = Nodo("CompositeLit", texto, base.linea, p[3])
+    # La expresión del tipo (Persona, pkg.T, Lista[int]) para el semántico.
+    p[0].base = base
 
 
 def _literal(tipo: Nodo, elementos: list[Nodo]) -> Nodo:
@@ -1188,12 +1219,16 @@ def _literal(tipo: Nodo, elementos: list[Nodo]) -> Nodo:
     map[K]V → MapLit([K, V, KeyValue...]); struct{...} → CompositeLit.
     """
     if tipo.tipo == "MapType":
-        return Nodo("MapLit", "", tipo.linea, [*tipo.hijos, *elementos])
-    if tipo.dato.startswith("[]"):
-        return Nodo("CompositeLit", tipo.dato, tipo.linea, elementos)
-    if tipo.dato.startswith("["):
-        return Nodo("ArrayLit", tipo.dato, tipo.linea, [tipo.hijos[0], *elementos])
-    return Nodo("CompositeLit", tipo.dato, tipo.linea, elementos)
+        nodo = Nodo("MapLit", "", tipo.linea, [*tipo.hijos, *elementos])
+    elif tipo.dato.startswith("[]"):
+        nodo = Nodo("CompositeLit", tipo.dato, tipo.linea, elementos)
+    elif tipo.dato.startswith("["):
+        nodo = Nodo("ArrayLit", tipo.dato, tipo.linea, [tipo.hijos[0], *elementos])
+    else:
+        nodo = Nodo("CompositeLit", tipo.dato, tipo.linea, elementos)
+    # El nodo del tipo completo, que el texto de `dato` no trae (struct en línea, longitud).
+    nodo.tipo_lit = tipo
+    return nodo
 
 
 def p_cuerpo_literal(p):
@@ -1228,6 +1263,7 @@ def p_valor_elemento(p):
 def p_bloque(p):
     """bloque : LLAVE_IZQ lista_sentencias LLAVE_DER"""
     p[0] = Nodo("Block", "", p.lineno(1), _sin_nulos(p[2]))
+    p[0].linea_fin = p.lineno(3)  # para señalar la '}' (por ejemplo, el return que falta al final)
 
 
 def p_lista_sentencias(p):

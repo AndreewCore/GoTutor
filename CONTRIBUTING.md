@@ -114,7 +114,9 @@ git switch -c feature/semantico-<usuario> origin/feature/semantico
 ```
 
 Solo se implementan las reglas semánticas de la Tabla 11 del documento. Lo que
-queda fuera está en "No considerado", al inicio de `semantico.py`.
+queda fuera está en "No considerado", al inicio de `semantico.py`. (Así fue el
+avance 3 de la sustentación; hoy el semántico es el paquete `semantico/` y
+sigue toda la especificación, ver el README.)
 
 No hay estructura común. Cada uno tiene sus dos reglas, una parte de la base y
 el recorrido de los nodos que armó su gramática en el avance 2:
