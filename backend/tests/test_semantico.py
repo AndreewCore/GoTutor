@@ -1,10 +1,6 @@
 """El semántico: las seis reglas de la Tabla 11, las validaciones agregadas
-después de la sustentación (v0.3.1), los tipos de los literales y la tabla
-de símbolos.
-
-`PruebasLimitacionesConocidas` marca con expectedFailure lo que Go rechaza o
-acepta y el semántico todavía no: si alguna se corrige, la prueba avisa
-(unexpected success) para quitar la marca.
+después de la sustentación, las reglas de toda la especificación (una por
+tema), los tipos de los literales y la tabla de símbolos.
 """
 
 import unittest
@@ -176,30 +172,24 @@ class PruebasTablaDeSimbolos(unittest.TestCase):
         self.assertTrue(e["sugerencia"])
 
 
-class PruebasLimitacionesConocidas(_ConReglas):
-    """Diferencias con Go fuera de la Tabla 11 o pendientes (ver semantico.py)."""
+class PruebasAntesLimitaciones(_ConReglas):
+    """Lo que la versión de la sustentación no detectaba y ahora sí."""
 
-    @unittest.expectedFailure
     def test_not_sobre_un_numero(self):
         self.assertRegla(en_main("fmt.Println(!1)"), "Operaciones permitidas")
 
-    @unittest.expectedFailure
     def test_redeclarar_con_dos_puntos_igual(self):
-        self.assertRegla(en_main("x := 1\nx := 2\nfmt.Println(x)"), "Identificadores")
+        self.assertRegla(en_main("x := 1\nx := 2\nfmt.Println(x)"), "Declaración corta")
 
-    @unittest.expectedFailure
     def test_elementos_de_slice_y_map(self):
         self.assertRegla(en_main('s := []int{1, "b"}\nfmt.Println(s)'), "Asignación de tipo")
 
-    @unittest.expectedFailure
     def test_negativo_de_un_string(self):
         self.assertRegla(en_main('fmt.Println(-"a")'), "Operaciones permitidas")
 
-    @unittest.expectedFailure
     def test_guardar_el_resultado_de_una_funcion_sin_retorno(self):
         self.assertRegla("func f() {}\n\n" + en_main("x := f()\nfmt.Println(x)"), "Asignación de tipo")
 
-    @unittest.expectedFailure
     def test_constante_flotante_exacta_en_int(self):
         # Go acepta 1e3 en un int porque el valor es entero.
         self.assertSinErrores(en_main("var i int = 1e3\nfmt.Println(i)"))
@@ -264,13 +254,7 @@ func suma(a float64, b float64) float64 { return a + b }
 
 
 class PruebasGramaticaCompleta(_ConReglas):
-    """Formas que el sintáctico acepta desde que sigue toda la especificación.
-
-    El semántico no gana reglas: solo registra los nombres que declaran (sin
-    errores falsos de Identificadores ni de variables sin usar) y lo que no
-    modela toma el tipo error. Las reglas de la Tabla 11 siguen disparando
-    dentro de las formas nuevas.
-    """
+    """Formas de toda la gramática: no dan errores falsos y las reglas de la Tabla 11 siguen disparando."""
 
     def test_formas_nuevas_sin_errores_falsos(self):
         casos = {
@@ -330,14 +314,187 @@ class PruebasGramaticaCompleta(_ConReglas):
         self.assertRegla(en_main("x := 1.5\nfmt.Println(x << 1)"), "Operaciones permitidas")
         self.assertRegla(en_main('fmt.Println(true | false)'), "Operaciones permitidas")
 
-    def test_tipos_fuera_de_la_tabla_9_dan_error_y_no_se_revisan(self):
-        # int64 no está en la Tabla 9: mezclarlo con int no da mensajes falsos.
+    def test_int64_e_int_son_tipos_distintos(self):
         self.assertSinErrores(en_main("var a int64 = 1\nb := 2\nfmt.Println(a, b)"))
+        self.assertRegla(en_main("var a int64 = 1\nb := 2\nfmt.Println(a + b)"), "Conversión")
 
     def test_retorno_sin_valores_con_resultados_con_nombre(self):
         self.assertSinErrores("func f() (n int) {\n\tn = 1\n\treturn\n}\n\n" + en_main("fmt.Println(f())"))
         self.assertRegla("func f() int {\n\treturn\n}\n\n" + en_main("fmt.Println(f())"),
                          "Retorno de funciones")
+
+
+class PruebasEspecificacion(_ConReglas):
+    """Una regla por tema de la especificación de Go: un caso que la viola y, si aplica, uno válido."""
+
+    def test_redeclaracion(self):
+        self.assertRegla(en_main("x := 1\nvar x = 2\nfmt.Println(x)"), "Redeclaración")
+        self.assertRegla("func f(a int, a string) {}\n\n" + en_main("f(1, \"\")\nfmt.Println()"), "Redeclaración")
+        self.assertRegla("func f() {}\nfunc f() {}\n\n" + en_main("fmt.Println()"), "Redeclaración")
+
+    def test_sombra_en_un_bloque_interno_es_valida(self):
+        self.assertSinErrores(en_main("x := 1\nif true {\n\tx := 2\n\tfmt.Println(x)\n}\nfmt.Println(x)"))
+
+    def test_declaracion_corta(self):
+        self.assertRegla(en_main("a, a := 1, 2\nfmt.Println(a)"), "Declaración corta")
+        self.assertSinErrores(en_main("a := 1\na, b := 2, 3\nfmt.Println(a, b)"))
+
+    def test_asignaciones(self):
+        self.assertRegla(en_main("a, b := 1\nfmt.Println(a, b)"), "Asignaciones")
+        self.assertRegla(en_main('s := "ab"\ns[0] = 120\nfmt.Println(s)'), "Asignaciones")
+        self.assertRegla("func f() (int, int) { return 1, 2 }\n\n" + en_main("x := f()\nfmt.Println(x)"),
+                         "Asignaciones")
+
+    def test_sentencias_terminantes(self):
+        self.assertRegla("func f(x int) int {\n\tif x > 0 {\n\t\treturn 1\n\t}\n}\n\n"
+                         + en_main("fmt.Println(f(1))"), "Sentencias terminantes")
+        self.assertSinErrores("func f(x int) int {\n\tif x > 0 {\n\t\treturn 1\n\t} else {\n\t\treturn 2\n\t}\n}\n\n"
+                              "func g() int {\n\tfor {\n\t}\n}\n\n"
+                              "func h(x int) int {\n\tswitch {\n\tcase x > 0:\n\t\treturn 1\n\tdefault:\n\t\tpanic(x)\n\t}\n}\n\n"
+                              + en_main("fmt.Println(f(1), g(), h(1))"))
+
+    def test_return_que_falta_se_senala_en_la_llave(self):
+        r = servicio.analizar(ENCABEZADO + "func f() int {\n\tfmt.Println()\n}\n\n" + en_main("f()"),
+                              "main.go", escribir_logs=False)
+        e = r["fases"]["sem"]["errores"][0]
+        self.assertEqual((e["linea"], e["columna"]), (7, 1))
+
+    def test_etiquetas(self):
+        self.assertRegla(en_main("goto Fin\nfmt.Println()"), "Etiquetas")
+        self.assertRegla(en_main("Fin:\nfmt.Println()"), "Etiquetas")
+        self.assertRegla(en_main("for {\n\tcontinue Fuera\n}"), "Etiquetas")
+        self.assertRegla(en_main("goto L\nx := 1\nL:\nfmt.Println(x)"), "Etiquetas")
+
+    def test_break_y_continue_fuera_de_lugar(self):
+        self.assertRegla(en_main("break\nfmt.Println()"), "Estructuras de control")
+        self.assertRegla(en_main("switch {\ndefault:\n\tcontinue\n}\nfmt.Println()"), "Estructuras de control")
+
+    def test_identificador_vacio(self):
+        self.assertRegla(en_main("x := _\nfmt.Println(x)"), "Identificador vacío")
+        self.assertSinErrores(en_main("_, b := 1, 2\n_ = b\nfmt.Println()"))
+
+    def test_funciones_main_e_init(self):
+        mensajes = errores_sem("func inicio() {\n\tfmt.Println()\n}")
+        self.assertTrue(any(m.startswith("[Funciones main e init]") for m in mensajes), mensajes)
+        self.assertRegla("func main() int {\n\tfmt.Println()\n\treturn 0\n}", "Funciones main e init")
+        self.assertRegla("func init(x int) {}\n\n" + en_main("fmt.Println()"), "Funciones main e init")
+
+    def test_representacion_de_constantes(self):
+        self.assertRegla(en_main("var b byte = 300\nfmt.Println(b)"), "Representación de constantes")
+        self.assertRegla(en_main("var x int8 = 127 + 1\nfmt.Println(x)"), "Representación de constantes")
+        self.assertRegla(en_main("x := 1 / 0\nfmt.Println(x)"), "Operaciones permitidas")
+
+    def test_declaraciones_de_tipo(self):
+        self.assertRegla("type P struct {\n\ta int\n\ta string\n}\n\n" + en_main("fmt.Println(P{})"),
+                         "Declaraciones de tipo")
+        self.assertRegla("type Nodo struct {\n\tsig Nodo\n}\n\n" + en_main("fmt.Println(Nodo{})"),
+                         "Declaraciones de tipo")
+        self.assertRegla(en_main("var m map[[]int]string\nfmt.Println(m)"), "Declaraciones de tipo")
+        self.assertSinErrores("type Nodo struct {\n\tsig *Nodo\n}\n\n" + en_main("fmt.Println(Nodo{})"))
+
+    def test_metodos(self):
+        self.assertRegla("func (i int) Doble() int { return i * 2 }\n\n" + en_main("fmt.Println()"), "Métodos")
+        self.assertRegla("type T struct{}\n\nfunc (T) M() {}\nfunc (*T) M() {}\n\n" + en_main("fmt.Println()"),
+                         "Métodos")
+        self.assertSinErrores("type C struct{ n int }\n\nfunc (c *C) Inc() { c.n++ }\n\n"
+                              + en_main("var c C\nc.Inc()\nfmt.Println(c.n)"))
+
+    def test_selectores(self):
+        self.assertRegla("type P struct{ Nombre string }\n\n" + en_main("p := P{}\nfmt.Println(p.Edad)"),
+                         "Selectores")
+
+    def test_indices(self):
+        self.assertRegla(en_main("a := [3]int{}\nfmt.Println(a[5])"), "Índices")
+        self.assertRegla(en_main('s := []int{1}\nfmt.Println(s["0"])'), "Índices")
+        self.assertRegla(en_main("x := 5\nfmt.Println(x[0])"), "Índices")
+
+    def test_literales_compuestos(self):
+        self.assertRegla("type P struct{ X, Y int }\n\n" + en_main("fmt.Println(P{X: 1, Z: 2})"),
+                         "Literales compuestos")
+        self.assertRegla(en_main('m := map[string]int{"a": 1, "a": 2}\nfmt.Println(m)'), "Literales compuestos")
+        self.assertRegla("type P struct{ X, Y int }\n\n" + en_main("fmt.Println(P{1})"), "Literales compuestos")
+
+    def test_funciones_integradas(self):
+        self.assertRegla(en_main("fmt.Println(len(5))"), "Funciones integradas")
+        self.assertRegla(en_main("s := append(1, 2)\nfmt.Println(s)"), "Funciones integradas")
+        self.assertRegla(en_main("m := make(int)\nfmt.Println(m)"), "Funciones integradas")
+        self.assertRegla(en_main("s := []int{}\nappend(s, 1)\nfmt.Println(s)"), "Funciones integradas")
+
+    def test_paquetes(self):
+        self.assertRegla(en_main('fmt.println("x")'), "Paquetes")
+        self.assertRegla(en_main('fmt.Imprimir("x")'), "Paquetes")
+        self.assertRegla('import "fmt"\n\n' + en_main("fmt.Println()"), "Paquetes")
+
+    def test_biblioteca_estandar_con_tipos(self):
+        self.assertSinErrores('import (\n\t"strconv"\n\t"strings"\n)\n\n' + en_main(
+            'n, err := strconv.Atoi("4")\npartes := strings.Split("a,b", ",")\n'
+            'fmt.Println(n+1, err != nil, len(partes), strings.ToUpper(partes[0]))'))
+        self.assertRegla('import "strconv"\n\n' + en_main('n := strconv.Atoi("4")\nfmt.Println(n)'),
+                         "Asignaciones")
+
+    def test_interfaces(self):
+        self.assertRegla(en_main("var s fmt.Stringer = 3\nfmt.Println(s)"), "Interfaces")
+        self.assertRegla(en_main("x := 1\nfmt.Println(x.(int))"), "Interfaces")
+        self.assertSinErrores("type Gato struct{}\n\nfunc (Gato) String() string { return \"miau\" }\n\n"
+                              + en_main("var s fmt.Stringer = Gato{}\nif g, ok := s.(Gato); ok {\n"
+                                        "\tfmt.Println(g, s)\n}"))
+
+    def test_genericos(self):
+        base = "type Numero interface{ ~int | ~float64 }\n\nfunc Max[T Numero](a, b T) T {\n" \
+               "\tif a > b {\n\t\treturn a\n\t}\n\treturn b\n}\n\n"
+        self.assertSinErrores(base + en_main("fmt.Println(Max(1, 2), Max(1.5, 2))"))
+        self.assertRegla(base + en_main('fmt.Println(Max("a", "b"))'), "Genéricos")
+        self.assertRegla(base + en_main("var n Numero\nfmt.Println(n)"), "Genéricos")
+
+    def test_canales(self):
+        self.assertRegla("func f(c <-chan int) {\n\tc <- 1\n}\n\n" + en_main("fmt.Println()"), "Canales")
+        self.assertRegla("func f(c chan<- int) int {\n\treturn <-c\n}\n\n" + en_main("fmt.Println()"),
+                         "Canales")
+        self.assertRegla(en_main("x := 1\nx <- 2\nfmt.Println(x)"), "Canales")
+
+    def test_inicializacion(self):
+        self.assertRegla("var a = b\nvar b = a\n\n" + en_main("fmt.Println(a, b)"), "Inicialización")
+
+    def test_programa_completo_valido(self):
+        self.assertSinErrores("""type Figura interface {
+	Area() float64
+}
+
+type Rect struct{ Ancho, Alto float64 }
+
+func (r Rect) Area() float64 { return r.Ancho * r.Alto }
+
+type Pila[T any] struct{ items []T }
+
+func (p *Pila[T]) Push(v T) { p.items = append(p.items, v) }
+
+func (p *Pila[T]) Pop() (T, bool) {
+	var cero T
+	if len(p.items) == 0 {
+		return cero, false
+	}
+	v := p.items[len(p.items)-1]
+	p.items = p.items[:len(p.items)-1]
+	return v, true
+}
+
+func main() {
+	figuras := []Figura{Rect{2, 3}, Rect{Ancho: 1, Alto: 1}}
+	total := 0.0
+	for _, f := range figuras {
+		total += f.Area()
+	}
+	var p Pila[string]
+	p.Push("a")
+	v, ok := p.Pop()
+	conteo := map[string]int{}
+	for _, c := range "hola" {
+		conteo[string(c)]++
+	}
+	ch := make(chan int, 1)
+	go func() { ch <- len(conteo) }()
+	fmt.Println(total, v, ok, <-ch)
+}""")
 
 
 if __name__ == "__main__":

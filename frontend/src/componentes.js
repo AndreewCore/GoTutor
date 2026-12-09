@@ -13,7 +13,7 @@ export const MASCOT = `<svg class="mascot" viewBox="0 0 80 90" aria-hidden="true
   <ellipse cx="22" cy="84" rx="7" ry="4" fill="#f2c6a0"/><ellipse cx="58" cy="84" rx="7" ry="4" fill="#f2c6a0"/>
 </svg>`;
 
-const ARCHIVO = {lex:'lexico.py', syn:'sintactico.py', sem:'semantico.py'};
+const ARCHIVO = {lex:'lexico.py', syn:'sintactico.py', sem:'semantico/'};
 const faseNombre = ph => PHASES.find(p => p.id === ph).name.toLowerCase();
 
 /* ---------- Estado de cada fase ---------- */

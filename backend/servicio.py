@@ -20,11 +20,11 @@ from analizador.semantico import analizar_semantico
 from analizador.sintactico import analizar_sintactico
 
 FASES = ("lex", "syn", "sem")
-ARCHIVO_DE_FASE = {"lex": "lexico.py", "syn": "sintactico.py", "sem": "semantico.py"}
+ARCHIVO_DE_FASE = {"lex": "lexico.py", "syn": "sintactico.py", "sem": "semantico/"}
 
 # Flask atiende cada petición en un hilo, pero los analizadores guardan estado
-# a nivel de módulo (`_errores` en sintactico.py, el parser de PLY, el estado de
-# semantico.py). Sin este candado, dos análisis simultáneos
+# a nivel de módulo (`_errores` en sintactico.py, el parser de PLY, los paquetes
+# cargados por semantico/). Sin este candado, dos análisis simultáneos
 # —p. ej. dos pestañas en la presentación— mezclarían sus errores. Un análisis
 # dura milisegundos, así que atenderlos en fila no se nota.
 _candado = threading.Lock()
