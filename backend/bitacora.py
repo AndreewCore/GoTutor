@@ -90,7 +90,7 @@ def escribir(archivo: str, fases: dict, tokens, ast, simbolos) -> list[str]:
         # en vez de borrar el anterior.
         if ruta.exists():
             texto = f"\n{SEPARADOR}\n\n" + texto
-        with open(ruta, "a", encoding="utf-8") as f:
+        with open(ruta, "a", encoding="utf-8", errors="backslashreplace") as f:
             f.write(texto)
         rutas.append(f"logs/{ruta.name}")
     return rutas
