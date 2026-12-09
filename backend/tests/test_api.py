@@ -91,10 +91,10 @@ class PruebasApi(unittest.TestCase):
         m.assert_called_once_with("a\nb", "x.go")
 
     def test_retorno_de_carro_suelto(self):
-        # Los editores del Mac clásico guardan solo \r; también rompería las líneas de PLY.
+        # Solo se normaliza CRLF; un \r suelto es espacio en blanco en Go.
         with mock.patch.object(servicio, "analizar", return_value={}) as m:
             self.cliente.post("/api/analizar", json={"codigo": "a\rb\r\nc"})
-        m.assert_called_once_with("a\nb\nc", "main.go")
+        m.assert_called_once_with("a\rb\nc", "main.go")
 
     def test_cuerpo_que_no_es_json(self):
         r = self.cliente.post("/api/analizar", data="codigo=x", content_type="text/plain")

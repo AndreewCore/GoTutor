@@ -43,6 +43,40 @@ class RepresentacionDelCodigo(unittest.TestCase):
     def test_nul_es_error(self):
         self.assertIn("NUL", errores("a\x00b")[0])
 
+    def test_caracteres_ilegales_dentro_de_literales_y_comentarios(self):
+        # Go los rechaza en cualquier lugar, no solo entre tokens.
+        for codigo in ('"a\x00b"', "'\x00'", "`a\x00`", "// a\x00", "/* \x00 */"):
+            with self.subTest(codigo=codigo):
+                self.assertEqual(errores(codigo), ["Carácter NUL (U+0000) en el código."])
+        for codigo in ('"a\ufeffb"', "// c\ufeff", "/* \ufeff */"):
+            with self.subTest(codigo=codigo):
+                self.assertIn("BOM", errores(codigo)[0])
+        for codigo in ('"a\udcffb"', "// \udcff", '"\udcff x" + y'):
+            with self.subTest(codigo=codigo):
+                self.assertIn("UTF-8", errores(codigo)[0])
+
+    def test_posicion_del_caracter_ilegal(self):
+        e = analizar_lexico('x := 1\n/* a\nb\x00 */')[1][0]
+        self.assertEqual((e.linea, e.columna), (3, 2))
+
+    def test_byte_invalido_no_rompe_las_columnas(self):
+        toks, _ = analizar_lexico('"\udcff" + y')
+        self.assertEqual([t.columna for t in toks][:3], [1, 5, 7])
+
+    def test_retorno_de_carro_suelto_es_espacio(self):
+        self.assertEqual(tipos("x\r+y"), [("ID", "x"), ("MAS", "+"), ("ID", "y")])
+
+
+class TokensMalFormados(unittest.TestCase):
+    # Como go/scanner, un literal mal formado sigue siendo un token: el ';'
+    # se inserta tras él y el sintáctico no ve una línea incompleta.
+    def test_siguen_siendo_tokens(self):
+        for codigo, tipo in (("1e", "ENTERO"), ('"abc', "CADENA"), ("'a", "RUNA"), ("`abc", "CADENA")):
+            with self.subTest(codigo=codigo):
+                toks, errs = analizar_lexico(codigo)
+                self.assertEqual(len(errs), 1)
+                self.assertEqual([t.tipo for t in toks], [tipo, "PUNTO_COMA"])
+
 
 class Tokens(unittest.TestCase):
     def test_espacios_separan_tokens(self):

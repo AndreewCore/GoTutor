@@ -78,15 +78,48 @@ tokens: list[str] = [
 ]
 
 
-def _error(t, mensaje: str, sugerencia: str) -> None:
-    """Registra un error léxico en la posición de `t` sin detener el análisis."""
+def _error(t, mensaje: str, sugerencia: str, pos: int | None = None) -> None:
+    """Registra un error léxico sin detener el análisis.
+
+    Por defecto va en la posición de `t`; `pos` (absoluta, dentro del lexema
+    de `t`) lo ubica en un carácter concreto, como un NUL dentro de una cadena.
+    """
+    pos = t.lexpos if pos is None else pos
+    datos = t.lexer.lexdata
     t.lexer.errores.append(ErrorAnalisis(
         fase="lex",
-        linea=t.lexer.lineno,
-        columna=columna(t.lexer.lexdata, t.lexpos),
+        linea=t.lexer.lineno + datos.count("\n", t.lexpos, pos),
+        columna=columna(datos, pos),
         mensaje=mensaje,
         sugerencia=sugerencia,
     ))
+
+
+# Caracteres que Go rechaza en cualquier lugar, aun dentro de un comentario o
+# de una cadena: el NUL, el BOM fuera del inicio y los bytes que no son UTF-8
+# válido (Python los representa como suplentes sueltos, categoría Cs).
+_RE_ILEGAL = re.compile("[\x00\ufeff\ud800-\udfff]")
+
+
+def _diagnosticar_caracter(caracter: str) -> tuple[str, str]:
+    """Mensaje y sugerencia para un carácter que Go no admite en ninguna parte."""
+    if caracter == "\x00":
+        return "Carácter NUL (U+0000) en el código.", "Go no admite el carácter nulo: bórralo."
+    if caracter == "\ufeff":
+        return ("Marca de orden de bytes (BOM, U+FEFF) en medio del código.",
+                "El BOM solo puede ir al inicio del archivo: bórralo.")
+    return ("Carácter con codificación UTF-8 inválida.",
+            "Guarda el archivo como UTF-8 y vuelve a escribir ese carácter.")
+
+
+def _revisar_ilegales(t) -> None:
+    """Reporta cada NUL, BOM o byte inválido dentro del lexema de `t`.
+
+    Las reglas de comentarios y literales consumen esos caracteres sin pasar
+    por t_error, así que se revisan aparte.
+    """
+    for m in _RE_ILEGAL.finditer(t.value):
+        _error(t, *_diagnosticar_caracter(m.group()), pos=t.lexpos + m.start())
 
 
 # ===========================================================================
@@ -107,8 +140,7 @@ def t_BOM(t):
     # Los editores de Windows suelen poner un BOM al inicio; Go lo ignora
     # solo ahí.
     if t.lexpos != 0:
-        _error(t, "Marca de orden de bytes (BOM, U+FEFF) en medio del código.",
-               "El BOM solo puede ir al inicio del archivo: bórralo.")
+        _error(t, *_diagnosticar_caracter(t.value))
 
 
 # ===========================================================================
@@ -120,6 +152,7 @@ def t_BOM(t):
 
 def t_COMENTARIO_BLOQUE(t):
     r"/\*[\s\S]*?\*/"
+    _revisar_ilegales(t)
     t.lexer.lineno += t.value.count("\n")
 
 
@@ -128,11 +161,13 @@ def t_COMENTARIO_SIN_CERRAR(t):
     # Solo llega aquí si no hubo '*/': se come hasta el final del archivo.
     _error(t, "Comentario de varias líneas sin cerrar.",
            "Cierra el comentario con */ o usa // si es de una sola línea.")
+    _revisar_ilegales(t)
     t.lexer.lineno += t.value.count("\n")
 
 
 def t_COMENTARIO_LINEA(t):
     r"//[^\n]*"
+    _revisar_ilegales(t)
 
 
 # ===========================================================================
@@ -200,8 +235,9 @@ def t_ENTERO(t):
     elif _RE_FLOTANTE.fullmatch(t.value):
         t.type = "DECIMAL"
     elif not _RE_ENTERO.fullmatch(t.value):
+        # Como go/scanner, el número mal formado sigue siendo un token: así
+        # se inserta el ';' tras él y el sintáctico no da errores de más.
         _error(t, *_diagnosticar_numero(t.value))
-        return None
     return t
 
 
@@ -263,6 +299,7 @@ def _revisar_escapes(contenido: str, comilla: str) -> tuple[int, tuple[str, str]
 
 def t_RUNA(t):
     r"'(?:[^'\\\n]|\\[^\n])*'"
+    _revisar_ilegales(t)
     unidades, error = _revisar_escapes(t.value[1:-1], "'")
     if error:
         _error(t, *error)
@@ -279,10 +316,14 @@ def t_RUNA_SIN_CERRAR(t):
     r"'(?:[^'\\\n]|\\[^\n])*\\?"
     # El \\? final absorbe una barra suelta al final de la línea, como en las cadenas.
     _error(t, "Runa sin cerrar.", "Agrega una comilla simple (') después del carácter: 'a'.")
+    _revisar_ilegales(t)
+    t.type = "RUNA"
+    return t
 
 
 def t_CADENA(t):
     r'"(?:[^"\\\n]|\\[^\n])*"'
+    _revisar_ilegales(t)
     _, error = _revisar_escapes(t.value[1:-1], '"')
     if error:
         _error(t, *error)
@@ -295,13 +336,20 @@ def t_CADENA_SIN_CERRAR(t):
     # daría además un segundo error por el carácter '\'.
     _error(t, "Cadena de texto sin cerrar.",
            'Agrega una comilla doble (") al final del texto, en la misma línea.')
+    _revisar_ilegales(t)
+    t.type = "CADENA"
+    return t
 
 
 def t_CADENA_CRUDA(t):
     r"`[^`]*`"
     # Para el sintáctico es una cadena más; Go descarta los \r del contenido.
+    _revisar_ilegales(t)
     t.lexer.lineno += t.value.count("\n")
     t.type = "CADENA"
+    # punto_y_coma.py ubica el ';' insertado con `fin`, porque el valor ya
+    # no mide lo mismo que el texto original.
+    t.fin = t.lexpos + len(t.value)
     t.value = t.value.replace("\r", "")
     return t
 
@@ -309,7 +357,10 @@ def t_CADENA_CRUDA(t):
 def t_CADENA_CRUDA_SIN_CERRAR(t):
     r"`[^`]*"
     _error(t, "Cadena cruda sin cerrar.", "Cierra la cadena con otro acento grave (`).")
+    _revisar_ilegales(t)
     t.lexer.lineno += t.value.count("\n")
+    t.type = "CADENA"
+    return t
 
 
 # ===========================================================================
@@ -407,11 +458,8 @@ _SUGERENCIAS_CARACTER: dict[str, str] = {
 def t_error(t):
     caracter = t.value[0]
     categoria = unicodedata.category(caracter)
-    if caracter == "\x00":
-        mensaje, sugerencia = "Carácter NUL (U+0000) en el código.", "Go no admite el carácter nulo: bórralo."
-    elif categoria == "Cs":
-        mensaje = "Carácter con codificación UTF-8 inválida."
-        sugerencia = "Guarda el archivo como UTF-8 y vuelve a escribir ese carácter."
+    if caracter == "\x00" or categoria == "Cs":
+        mensaje, sugerencia = _diagnosticar_caracter(caracter)
     elif categoria.startswith("M"):
         # Una tilde suelta (e + ´) en lugar de la letra ya acentuada (é).
         mensaje = f"Marca '{caracter}' separada de su letra."
