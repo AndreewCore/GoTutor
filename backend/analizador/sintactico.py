@@ -44,19 +44,22 @@ Cómo se resuelven las ambigüedades de Go en una gramática LALR(1)
   - El lado izquierdo de `:=`, los tipos de los literales `T{...}`, la
     sentencia de expresión, `go`/`defer` y los case de select se leen como
     expresiones o sentencias simples y se validan al reducir.
-  - `type T[P *C] ...` contra el arreglo `type A [N * M]int`: con un solo
-    parámetro cuya restricción empieza con '*', '[' o '(' se lee como
-    arreglo; la especificación pide escribir `[P interface{*C}]`.
-  - Tipos como operandos: `int`, `float64`, `string` y `bool` tienen token
-    propio y como operando son un Ident (`float64(x)` es una llamada, igual
-    que en go/ast). Los tipos compuestos se convierten con `[]byte(s)`; los
-    demás (`*T`, `func()`, `chan T`) van entre paréntesis: `(*T)(p)`.
+  - `type T[P *C] ...` contra el arreglo `type A [N * M]int`: lo que empieza
+    como expresión se lee como tal (tparams_decl); con una coma (`[P *C,]`,
+    `[P *C, Q any]`) se convierte en parámetros de tipo y sin ella es un
+    arreglo, como en Go. `[S []E]` y `[P [2]int]` son parámetros de tipo.
+  - Tras un nombre en una lista de parámetros o de campos, `[` abre un slice
+    o arreglo (`a [N]int`) o los argumentos de un genérico sin nombre
+    (`Lista[int]`); se decide al cerrar el corchete (nombre_y_corchetes).
+  - Tipos como operandos: `int`, `true`, `nil`... son identificadores
+    predeclarados (token ID), así se pueden redeclarar; como operando son un
+    Ident (`float64(x)` es una llamada, igual que en go/ast). Los tipos
+    compuestos se convierten con `[]byte(s)` o `chan T(x)`; donde Go acepta
+    un tipo como argumento también va `*[]int` (`new(*[]int)`, `(*[4]byte)(p)`).
 
-Limitaciones conocidas
-----------------------
-  - Un parámetro sin nombre de tipo genérico instanciado (`func(Lista[int])`)
-    y un campo embebido genérico se leen como nombre + arreglo.
-  - `chan int(x)` sin paréntesis no se acepta; Go sí.
+Se compara con la biblioteca estándar de Go: acepta todos sus archivos
+salvo net/netgo_netcgo.go, una expresión suelta que el compilador también
+rechaza.
 """
 
 import os
@@ -358,8 +361,8 @@ def p_lista_specs_type(p):
 
 def p_spec_type(p):
     """spec_type : ID tipo
-                 | ID CORCHETE_IZQ tparams_tipo coma_opc CORCHETE_DER tipo"""
-    tparams = p[3] if len(p) == 7 else []
+                 | ID tparams_decl tipo"""
+    tparams = p[2] if len(p) == 4 else []
     tipo = p[len(p) - 1]
     if tipo.tipo == "Type" and tipo.dato.startswith("struct{") and getattr(tipo, "es_struct", False):
         # Mismo nodo que el avance 2: el struct con sus campos como hijos.
@@ -369,8 +372,11 @@ def p_spec_type(p):
 
 
 def p_spec_type_alias(p):
-    """spec_type : ID ASIGNA tipo"""
-    p[0] = Nodo("TypeAlias", p[1], p.lineno(1), [p[3]])
+    """spec_type : ID ASIGNA tipo
+                 | ID tparams_decl ASIGNA tipo"""
+    # Un alias también puede ser genérico (type A[P any] = Lista[P]).
+    tparams = p[2] if len(p) == 5 else []
+    p[0] = Nodo("TypeAlias", p[1], p.lineno(1), [*tparams, p[len(p) - 1]])
 
 
 # ===========================================================================
@@ -394,19 +400,62 @@ def p_nombres_tparam(p):
     p[0] = [(p[1], p.lineno(1))] if len(p) == 2 else p[1] + [(p[3], p.lineno(3))]
 
 
+def p_tparams_decl(p):
+    """tparams_decl : CORCHETE_IZQ tparams_tipo coma_opc CORCHETE_DER
+                    | CORCHETE_IZQ expresion COMA CORCHETE_DER
+                    | CORCHETE_IZQ expresion COMA tparams coma_opc CORCHETE_DER"""
+    # Los parámetros de `type T[...]`. Lo que empieza como una expresión
+    # (`[P *C, ...]`, `[K, V any]`) se lee como tal y se convierte: con un
+    # solo parámetro y sin coma, `[P *C]` es un arreglo, como en Go.
+    if p.slice[2].type == "tparams_tipo":
+        p[0] = p[2]
+        return
+    nombre, restriccion = _expr_a_tparam(p[2])
+    resto = p[4] if len(p) == 7 else []
+    if nombre is None:
+        _error_en(p, 1, "Los parámetros de tipo se escriben 'nombre restricción': [T any].",
+                  "Revisa el primer parámetro entre los corchetes.")
+        nombre = "_"
+    if restriccion is None:
+        # `[K, V any]`: K toma la restricción del grupo siguiente.
+        if not resto:
+            _error_en(p, 1, f"Al parámetro de tipo '{nombre}' le falta la restricción.",
+                      f"Escribe la restricción después del nombre: [{nombre} any].")
+            restriccion = _tipo("any", p.lineno(1))
+        else:
+            restriccion = resto[0].hijos[0]
+    p[0] = [Nodo("TypeParam", nombre, p[2].linea, [restriccion]), *resto]
+
+
+def _expr_a_tparam(e: Nodo) -> tuple[str | None, Nodo | None]:
+    """Separa `P *C | D` (leído como expresión) en el nombre P y su restricción.
+
+    Devuelve (nombre, None) para un nombre solo y (None, None) si la
+    expresión no tiene la forma de un parámetro de tipo.
+    """
+    if e.tipo == "Ident":
+        return e.dato, None
+    if e.tipo == "BinaryExpr" and e.dato == "*" and e.hijos[0].tipo == "Ident":
+        base = _expr_a_tipo(e.hijos[1])
+        if base is not None:
+            return e.hijos[0].dato, _tipo("*" + _texto(base), e.linea, [base])
+    if e.tipo == "BinaryExpr" and e.dato == "|":
+        nombre, izq = _expr_a_tparam(e.hijos[0])
+        der = _expr_a_tipo(e.hijos[1])
+        if nombre and izq is not None and der is not None:
+            return nombre, _tipo(f"{_texto(izq)} | {_texto(der)}", e.linea, [izq, der])
+    return None, None
+
+
 def p_tparams_tipo(p):
     """tparams_tipo : ID restriccion_tipo
-                    | ID COMA nombres_tparam restriccion
                     | tparams_tipo COMA grupo_tparam"""
-    # Variante de `tparams` para `type T[...]`: si hay un solo nombre, la
-    # restricción no puede empezar como una expresión (ver el encabezado).
+    # Variante de `tparams` para `type T[...]` cuya restricción no puede
+    # empezar como una expresión; los demás casos van por tparams_decl.
     if p.slice[1].type == "tparams_tipo":
         p[0] = p[1] + p[3]
-    elif len(p) == 3:
-        p[0] = [Nodo("TypeParam", p[1], p.lineno(1), [p[2]])]
     else:
-        nombres = [(p[1], p.lineno(1)), *p[3]]
-        p[0] = [Nodo("TypeParam", n, l, [p[4]]) for n, l in nombres]
+        p[0] = [Nodo("TypeParam", p[1], p.lineno(1), [p[2]])]
 
 
 def p_restriccion(p):
@@ -424,6 +473,8 @@ def p_termino(p):
     """termino : tipo
                | TILDE tipo
        termino_tipo : tipo_sin_ambiguedad
+                    | slice_t
+                    | arreglo_t
                     | TILDE tipo"""
     # ~T: cualquier tipo cuyo tipo subyacente sea T.
     p[0] = p[1] if len(p) == 2 else _tipo("~" + _texto(p[2]), p.lineno(1), [p[2]])
@@ -442,7 +493,10 @@ def p_decl_funcion(p):
 
 
 def p_decl_metodo(p):
-    """decl_metodo : FUNC parametros ID firma cuerpo_funcion"""
+    """decl_metodo : FUNC parametros ID firma cuerpo_funcion
+                   | FUNC parametros ID CORCHETE_IZQ tparams coma_opc CORCHETE_DER firma cuerpo_funcion"""
+    # Desde Go 1.27 un método también puede tener parámetros de tipo propios.
+    tparams = p[5] if len(p) == 10 else []
     receptores = p[2]["params"]
     if len(receptores) != 1:
         _error_en(p, 2, "Un método tiene exactamente un receptor entre paréntesis.",
@@ -452,7 +506,8 @@ def p_decl_metodo(p):
         receptor = Nodo("Receiver", r.dato, r.linea, r.hijos)
     else:
         receptor = Nodo("Receiver", "", p.lineno(1))
-    p[0] = Nodo("MethodDecl", p[3], p.lineno(1), [receptor, *_hijos_firma(p[4]), *p[5]])
+    firma, cuerpo = p[len(p) - 2], p[len(p) - 1]
+    p[0] = Nodo("MethodDecl", p[3], p.lineno(1), [receptor, *tparams, *_hijos_firma(firma), *cuerpo])
 
 
 def p_cuerpo_funcion(p):
@@ -510,7 +565,7 @@ def p_lista_param(p):
 
 def p_param(p):
     """param : tipo
-             | ID tipo
+             | ID tipo_sin_corchete
              | ID PUNTOS_SUSPENSIVOS tipo
              | PUNTOS_SUSPENSIVOS tipo"""
     col = columna(_memoria.lexer.lexdata, p.lexpos(1))
@@ -522,6 +577,83 @@ def p_param(p):
         p[0] = (None, _variadico(p[2], p.lineno(1)), p.lineno(1), col)
     else:
         p[0] = (p[1], _variadico(p[3], p.lineno(2)), p.lineno(1), col)
+
+
+def p_param_corchete(p):
+    """param : ID nombre_y_corchetes"""
+    # `a []int`, `a [N]int` o el tipo genérico sin nombre `Lista[int]`.
+    nombre, tipo = p[2]
+    col = columna(_memoria.lexer.lexdata, p.lexpos(1))
+    p[0] = (p[1] if nombre else None, tipo if nombre else _generico(p[1], tipo, p.lineno(1)),
+            p.lineno(1), col)
+
+
+def p_nombre_y_corchetes(p):
+    """nombre_y_corchetes : CORCHETE_IZQ CORCHETE_DER tipo
+                          | CORCHETE_IZQ lista_indice coma_opc CORCHETE_DER tipo
+                          | CORCHETE_IZQ lista_indice coma_opc CORCHETE_DER"""
+    # Tras un nombre, '[' abre el tipo de ese nombre (slice o arreglo) o los
+    # argumentos de un tipo genérico. Como go/parser, se decide al cerrar el
+    # corchete: si sigue un tipo, el nombre era un nombre. Devuelve
+    # (True, tipo) o (False, argumentos de tipo).
+    linea = p.lineno(1)
+    if len(p) == 4:
+        t = _tipo("[]" + _texto(p[3]), linea)
+        t.elemento = p[3]
+        p[0] = (True, t)
+    elif len(p) == 6:
+        if len(p[2]) != 1:
+            _error_en(p, 1, "La longitud de un arreglo es una sola expresión: [N]T.",
+                      "Quita las comas entre los corchetes.")
+        p[0] = (True, _tipo(f"[{_texto_expr(p[2][0])}]{_texto(p[5])}", linea, [p[5]]))
+    else:
+        p[0] = (False, p[2])
+
+
+def _expr_a_tipo(e: Nodo) -> Nodo | None:
+    """Convierte una expresión leída donde iba un tipo (`int`, `*C`, `A | B`).
+
+    Los argumentos de un genérico y las restricciones ambiguas se leen como
+    expresiones; devuelve el nodo Type equivalente o None si no es un tipo.
+    """
+    if e.tipo in ("Type", "MapType"):
+        return e
+    if e.tipo == "Ident":
+        t = _tipo(e.dato, e.linea)
+        t.es_nombre = True
+        return t
+    if e.tipo == "SelectorExpr" and not e.hijos:
+        return _tipo(e.dato, e.linea)
+    if e.tipo == "ParenExpr":
+        return _expr_a_tipo(e.hijos[0])
+    if e.tipo == "UnaryExpr" and e.dato == "*":
+        base = _expr_a_tipo(e.hijos[0])
+        return _tipo("*" + _texto(base), e.linea, [base]) if base else None
+    if e.tipo == "BinaryExpr" and e.dato == "|":
+        izq, der = _expr_a_tipo(e.hijos[0]), _expr_a_tipo(e.hijos[1])
+        if izq and der:
+            return _tipo(f"{_texto(izq)} | {_texto(der)}", e.linea, [izq, der])
+        return None
+    if e.tipo == "IndexExpr":
+        base = Nodo("Ident", e.dato, e.linea) if e.dato else e.hijos[0]
+        args = e.hijos if e.dato else e.hijos[1:]
+        if base.tipo in ("Ident", "SelectorExpr") and not base.hijos:
+            return _generico(base.dato, args, e.linea)
+    return None
+
+
+def _generico(nombre: str, args: list[Nodo], linea: int) -> Nodo:
+    """Type de un genérico instanciado (`Lista[int]`) a partir de sus argumentos."""
+    tipos = []
+    for a in args:
+        t = _expr_a_tipo(a)
+        if t is None:
+            _error(a.linea, 1, f"'{_texto_expr(a)}' no es un tipo: entre los corchetes de "
+                               f"'{nombre}[...]' van tipos.",
+                   "Escribe tipos como argumentos: Lista[int], Par[string, bool].")
+            t = _tipo(_texto_expr(a), a.linea)
+        tipos.append(t)
+    return _tipo(f"{nombre}[{', '.join(_texto(t) for t in tipos)}]", linea, tipos)
 
 
 def _variadico(tipo: Nodo, linea: int) -> Nodo:
@@ -578,6 +710,15 @@ def p_tipo_sin_paren(p):
     """tipo_sin_paren : nombre_tipo
                       | tipo_generico
                       | tipo_literal
+       tipo_sin_corchete : nombre_tipo
+                         | tipo_generico
+                         | map_t
+                         | struct_t
+                         | tipo_interfaz
+                         | tipo_func
+                         | tipo_chan
+                         | tipo_puntero
+                         | PAREN_IZQ tipo PAREN_DER
        tipo_sin_ambiguedad : nombre_tipo
                            | tipo_generico
                            | map_t
@@ -585,18 +726,14 @@ def p_tipo_sin_paren(p):
                            | tipo_interfaz
                            | tipo_func
                            | tipo_chan"""
-    p[0] = p[1]
+    p[0] = p[1] if len(p) == 2 else p[2]
 
 
 def p_nombre_tipo(p):
-    """nombre_tipo : ID %prec SIN_CONTINUAR
-                   | TIPO_INT
-                   | TIPO_FLOAT
-                   | TIPO_STRING
-                   | TIPO_BOOL"""
+    """nombre_tipo : ID %prec SIN_CONTINUAR"""
     p[0] = _tipo(p[1], p.lineno(1))
     # Un nombre suelto en una lista de parámetros puede ser el nombre de uno.
-    p[0].es_nombre = p.slice[1].type == "ID"
+    p[0].es_nombre = True
 
 
 def p_nombre_tipo_calificado(p):
@@ -727,17 +864,28 @@ def p_lista_campos(p):
 
 
 def p_campo(p):
-    """campo : ID tipo tag
+    """campo : ID tipo_sin_corchete tag
              | ID COMA lista_ids tipo tag"""
     nombres = [(p[1], p.lineno(1))] + (p[3] if len(p) == 6 else [])
     tipo, tag = p[len(p) - 2], p[len(p) - 1]
     p[0] = [Nodo("Field", n, l, [tipo, *tag]) for n, l in nombres]
 
 
+def p_campo_corchete(p):
+    """campo : ID nombre_y_corchetes tag"""
+    # `a [N]int` o el campo embebido genérico `Lista[int]` (ver nombre_y_corchetes).
+    nombre, tipo = p[2]
+    if nombre:
+        p[0] = [Nodo("Field", p[1], p.lineno(1), [tipo, *p[3]])]
+    else:
+        p[0] = [Nodo("Field", p[1], p.lineno(1), [_generico(p[1], tipo, p.lineno(1)), *p[3]])]
+
+
 def p_campo_embebido(p):
     """campo : nombre_tipo tag
              | tipo_generico tag
-             | POR nombre_tipo tag"""
+             | POR nombre_tipo tag
+             | POR tipo_generico tag"""
     # El nombre de un campo embebido es el de su tipo.
     tipo = p[1] if len(p) == 3 else _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]])
     nombre = _texto(p[len(p) - 2]).split("[")[0].split(".")[-1]
@@ -836,20 +984,16 @@ def p_operando_literal(p):
                 | DECIMAL
                 | IMAGINARIO
                 | RUNA
-                | CADENA
-                | TRUE
-                | FALSE"""
+                | CADENA"""
     p[0] = Nodo("BasicLit", p[1], p.lineno(1))
 
 
 def p_operando_nombre(p):
-    """operando : ID
-                | TIPO_INT
-                | TIPO_FLOAT
-                | TIPO_STRING
-                | TIPO_BOOL"""
-    # int, float64, string y bool son identificadores predeclarados en Go:
-    # como operando son un Ident, así `float64(x)` es una llamada.
+    """operando : ID %prec SIN_CONTINUAR"""
+    # El %prec resuelve `type T[S []E]`: tras `[S` un '[' abre la restricción
+    # del parámetro S, no un índice (que no sería una longitud constante).
+    # true, false, int, float64... son identificadores predeclarados: como
+    # operando son un Ident, así `float64(x)` es una llamada (como en go/ast).
     p[0] = Nodo("Ident", p[1], p.lineno(1))
 
 
@@ -868,7 +1012,8 @@ def p_operando_compuesto(p):
 def p_conversion(p):
     """conversion : tipo_conversion PAREN_IZQ expresion coma_opc PAREN_DER
        tipo_conversion : tipo_compuesto
-                       | tipo_interfaz"""
+                       | tipo_interfaz
+                       | tipo_chan"""
     if len(p) == 2:
         p[0] = p[1]
     else:
@@ -879,10 +1024,18 @@ def p_tipo_arg(p):
     """tipo_arg : tipo_compuesto
                 | tipo_interfaz
                 | tipo_func
-                | tipo_chan"""
+                | tipo_chan
+                | puntero_arg"""
     # Un tipo que no empieza con un nombre, donde Go acepta tipos además de
     # expresiones: make([]int, 3), new(func()), ([]int)(x), f[[]int].
     p[0] = p[1]
+
+
+def p_puntero_arg(p):
+    """puntero_arg : POR tipo_arg"""
+    # *[]int, **struct{}...: un puntero a un tipo que no es un nombre. `*T`
+    # con T un nombre se lee como la expresión `*T`, como hace go/parser.
+    p[0] = _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]])
 
 
 def p_selector(p):
@@ -1373,12 +1526,17 @@ def p_clausula_comm(p):
 def _es_comunicacion(nodo: Nodo) -> bool:
     """Indica si `nodo` es un envío o una recepción, lo único válido en un case de select."""
     def recibe(e):
+        # La recepción puede ir entre paréntesis: case v := (<-ch):
+        while e.tipo == "ParenExpr":
+            e = e.hijos[0]
         return e.tipo == "UnaryExpr" and e.dato == "<-"
     if nodo.tipo == "SendStmt" or recibe(nodo):
         return True
     if nodo.tipo in ("AssignStmt", "ShortVarDecl") and (nodo.dato in ("=", ":=")):
         valores = nodo.hijos[1].hijos if nodo.hijos[1].tipo in ("Rhs", "Values") else [nodo.hijos[1]]
-        return len(valores) == 1 and recibe(valores[0])
+        # A la izquierda van el valor y, opcionalmente, si el canal sigue abierto.
+        izquierda = nodo.hijos[0].hijos if nodo.hijos[0].tipo in ("Lhs", "Names") else [nodo.hijos[0]]
+        return len(valores) == 1 and len(izquierda) <= 2 and recibe(valores[0])
     return False
 
 
@@ -1442,7 +1600,7 @@ _INICIAN_SENTENCIA = frozenset({
 
 # Los mismos que cierran una línea en punto_y_coma.py.
 _CIERRAN_SENTENCIA = frozenset({
-    "ID", "TIPO_INT", "TIPO_FLOAT", "TIPO_STRING", "TIPO_BOOL", "TRUE", "FALSE",
+    "ID",
     "ENTERO", "DECIMAL", "IMAGINARIO", "RUNA", "CADENA",
     "BREAK", "CONTINUE", "FALLTHROUGH", "RETURN",
     "INCREMENTO", "DECREMENTO", "PAREN_DER", "CORCHETE_DER", "LLAVE_DER",

@@ -29,7 +29,7 @@ from .modelos import ErrorAnalisis, Token, columna
 from .punto_y_coma import LexerConPuntoYComa
 
 # ===========================================================================
-# Palabras clave e identificadores predeclarados
+# Palabras clave
 # ===========================================================================
 
 # Las 25 palabras clave de Go (spec §Keywords).
@@ -43,15 +43,11 @@ _PALABRAS_CLAVE: dict[str, str] = {
     "struct": "STRUCT", "switch": "SWITCH", "type": "TYPE", "var": "VAR",
 }
 
-# En Go no son palabras clave sino identificadores predeclarados, pero llevan
-# token propio para que el sintáctico distinga un tipo (`var x int`) de una
-# variable.
-_PREDECLARADOS: dict[str, str] = {
-    "int": "TIPO_INT", "float64": "TIPO_FLOAT", "string": "TIPO_STRING",
-    "bool": "TIPO_BOOL", "true": "TRUE", "false": "FALSE",
-}
-
-reservadas: dict[str, str] = {**_PALABRAS_CLAVE, **_PREDECLARADOS}
+# `int`, `string`, `true`, `nil`, `len`... no son palabras clave sino
+# identificadores predeclarados (spec §Predeclared identifiers): son ID y se
+# pueden redeclarar (`int := 3`, `func (b B) string() string`). El semántico
+# los resuelve en el ámbito del universo.
+reservadas: dict[str, str] = dict(_PALABRAS_CLAVE)
 
 tokens: list[str] = [
     # Identificadores y literales

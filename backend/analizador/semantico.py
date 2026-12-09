@@ -800,6 +800,9 @@ def sem_ImportDecl(az: Analizador, n: Nodo) -> None:
 
 def sem_Ident(az: Analizador, n: Nodo) -> str:
     """Uso de una variable; dato = nombre. Devuelve su tipo, o ERROR si no está declarada."""
+    if n.dato in ("true", "false") and buscar(az, n.dato) is None:
+        # Constantes predeclaradas de tipo bool, salvo que el programa las redeclare.
+        return "bool"
     sim = identificador(az, n.dato, n, usar=True)
     if sim is None:
         return ERROR

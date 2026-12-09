@@ -161,8 +161,9 @@ constante sin valor, una expresión sola como sentencia (`x + 1`), `.(type)`
 fuera de un switch, `:=` con algo que no es un nombre, sentencias fuera de una
 función o funciones declaradas dentro de otra. El encabezado de
 `sintactico.py` explica cómo se resuelven las ambigüedades de Go en una
-gramática LALR(1) (la gramática no tiene conflictos sin resolver) y las
-limitaciones que quedan.
+gramática LALR(1) (la gramática no tiene conflictos sin resolver). Se probó
+con la biblioteca estándar de Go: acepta todos sus archivos salvo uno que el
+compilador también rechaza.
 
 ## Avance 3: analizador semántico
 

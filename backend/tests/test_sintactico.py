@@ -246,7 +246,7 @@ class Funciones(_Casos):
         self.assertEqual([(p.dato, p.hijos[0].dato) for p in decl.hijos[:2]], [("", "int"), ("", "string")])
 
     def test_parametros_mal_formados(self):
-        self.rechaza_arriba("func f(a int, string) {}", mensaje="si un parámetro tiene nombre")
+        self.rechaza_arriba("func f(a int, []string) {}", mensaje="si un parámetro tiene nombre")
         self.rechaza_arriba("func f(a int, b) {}", mensaje="le falta el tipo")
         self.rechaza_arriba("func f(a int,, b int) {}", "func f(a int b int) {}")
 
@@ -287,8 +287,11 @@ class Funciones(_Casos):
         # 0 y 2 receptores son error; 1 es el único válido.
         self.rechaza_arriba("func () M() {}", "func (a, b P) M() {}", mensaje="exactamente un receptor")
 
-    def test_metodo_generico_no_existe(self):
-        self.rechaza_arriba("func (p P) M[T any]() {}")
+    def test_metodo_generico(self):
+        # Go 1.27 admite parámetros de tipo propios en los métodos.
+        metodo = arbol("package main\nfunc (p P) M[T any](x T) {}\n").hijos[1]
+        self.assertEqual([h.tipo for h in metodo.hijos], ["Receiver", "TypeParam", "Param", "Block"])
+        self.rechaza_arriba("func (p P) M[]() {}")
 
     def test_parametro_compuesto(self):
         self.assertEqual(errores(ENCABEZADO + "func f(n []float64, m map[string]int) {}\n"), [])
@@ -398,9 +401,13 @@ class Expresiones(_Casos):
         self.assertEqual(self.forma(self.expresion("(1 + 2) * 3")), "((1 + 2) * 3)")
 
     def test_literales_de_todas_las_clases(self):
-        for literal in ("1", "1.5", "2i", "'a'", '"s"', "`s`", "true", "0x1p-2"):
+        for literal in ("1", "1.5", "2i", "'a'", '"s"', "`s`", "0x1p-2"):
             with self.subTest(literal=literal):
                 self.assertEqual(self.expresion(literal).tipo, "BasicLit")
+
+    def test_true_y_false_son_identificadores(self):
+        # Son constantes predeclaradas, no literales (spec §Predeclared identifiers).
+        self.assertEqual((self.expresion("true").tipo, self.expresion("true").dato), ("Ident", "true"))
 
     def test_operador_que_no_existe(self):
         self.rechaza("x := 1 ? 2 : 3", "x := ~1", "x := a +", "x := * ", "x := 1 2")
@@ -628,6 +635,11 @@ class Control(_Casos):
                     "select {\ncase v, ok := <-ch:\n_, _ = v, ok\n}", "select {\ncase x = <-ch:\n}")
         self.rechaza("select {\ncase x:\n}", "select {\ncase x := f():\n}", mensaje="envía")
 
+    def test_select_recepcion_entre_parentesis_y_cantidad(self):
+        self.acepta("select {\ncase (<-ch):\ncase v := (<-ch):\n_ = v\n}")
+        self.rechaza("select {\ncase a, b, c := <-ch:\n}", "select {\ncase a, b, c = <-ch:\n}",
+                     mensaje="envía")
+
     def test_cuatro_formas_de_for(self):
         cuerpo = ("for x < 3 { x++ }\nfor { break }\nfor i := 0; i < 3; i++ { continue }\n"
                   "for i := 3; i > 0; i-- { }\nfor i, v := range xs { fmt.Println(i, v) }")
@@ -766,6 +778,54 @@ class PruebasContraGo(unittest.TestCase):
             with self.subTest(cuerpo=cuerpo):
                 self.assertFalse(self.gofmt_acepta(codigo))
                 self.assertTrue(errores(codigo))
+
+
+class SintaxisRevisadaContraLaBiblioteca(_Casos):
+    """Formas que aparecen en la biblioteca estándar de Go y antes se rechazaban."""
+
+    def test_puntero_a_un_tipo_compuesto(self):
+        self.acepta("_ = (*[]int)(nil)", "_ = (*[4]byte)(p)", "_ = (*struct{ a int })(nil)",
+                    "_ = (*map[string]string)(nil)", "_ = new(*[]int)", "_ = new(**[3]int)",
+                    "_ = f[**struct{}]()", "switch x.(type) {\ncase *[]byte:\n}")
+
+    def test_predeclarados_como_nombres(self):
+        self.acepta_arriba("func (b *T) string() string { return \"\" }", "type int int32",
+                           "type S struct{ bool bool }", "type I interface{ string() string }",
+                           "func g(true bool) {}", "var true = false", "type X = C.int")
+        self.acepta("w.string(\", \")", "int := 3", "_ = C.int(3)", "int: goto int")
+
+    def test_genericos_sin_nombre(self):
+        self.acepta_arriba("func g() (List[int], error) { return nil, nil }", "func g(List[int]) {}",
+                           "var f func(List[int])", "type I interface{ M(List[int, string]) }",
+                           "func (List[T]) M() {}", "func (l *List[T]) M() {}")
+
+    def test_parametro_con_nombre_y_corchetes(self):
+        # Tras el nombre, '[' es un slice o un arreglo si después viene un tipo.
+        decl = arbol("package main\nfunc f(a []int, b [N]int) {}\nfunc g(Lista[int], Par[K, V]) {}\n")
+        self.assertEqual([(p.dato, p.hijos[0].dato) for f in decl.hijos[1:] for p in f.hijos if p.tipo == "Param"],
+                         [("a", "[]int"), ("b", "[N]int"), ("", "Lista[int]"), ("", "Par[K, V]")])
+        self.rechaza_arriba("func f(a [1, 2]int) {}", mensaje="una sola expresión")
+
+    def test_campo_embebido_generico(self):
+        decl = arbol("package main\ntype S struct {\nList[int]\n*Map[K, V] `tag`\nx [2]int\n}\n").hijos[1]
+        self.assertEqual([(c.dato, c.hijos[0].dato) for c in decl.hijos],
+                         [("List", "List[int]"), ("Map", "*Map[K, V]"), ("x", "[2]int")])
+
+    def test_parametros_de_tipo_ambiguos(self):
+        self.acepta_arriba("type T[P *C,] struct{}", "type T[P *C, Q any] struct{}",
+                           "type T[P *C | D, Q any] struct{}", "type T[P []int] struct{}",
+                           "type T[S []E, E any] struct{}", "type T[K, V any] map[K]V")
+        arreglo = arbol("package main\ntype A [N * M]int\n").hijos[1]
+        self.assertEqual(arreglo.hijos[0].dato, "[…]int")
+        restriccion = arbol("package main\ntype T[P *C, Q any] struct{}\n").hijos[1].hijos[0]
+        self.assertEqual((restriccion.dato, restriccion.hijos[0].dato), ("P", "*C"))
+
+    def test_alias_generico(self):
+        alias = arbol("package main\ntype A[P any] = List[P]\n").hijos[1]
+        self.assertEqual([h.tipo for h in alias.hijos], ["TypeParam", "Type"])
+
+    def test_conversion_a_canal(self):
+        self.acepta("_ = chan struct{}(nil)", "_ = chan int(c)")
 
 
 class Tablas(unittest.TestCase):
