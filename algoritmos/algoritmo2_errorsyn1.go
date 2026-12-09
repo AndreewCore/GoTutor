@@ -5,10 +5,10 @@
 //   cd backend && python probar_sintactico.py ../algoritmos/algoritmo2_errorsyn1.go -u Danilogb18
 //
 // Errores esperados:
-//   línea 26: for range con '=' en lugar de ':=' (for _, nota = range notas)
+//   línea 26: for range con '=' en lugar de ':=' (for _, nota = range notas):
+//             es sintaxis válida de Go; el error, `nota` sin declarar, es semántico
 //   línea 62: for clásico sin ';' después de la inicialización (for i := 0 i < 3; ...)
-//   línea 68: decremento escrito antes de la variable (--total); el parser lo
-//             reporta al final de la línea 67, donde la instrucción quedó abierta
+//   línea 68: decremento escrito antes de la variable (--total)
 //   Los demás errores del log son en cascada: tras un error, PLY descarta
 //   tokens hasta poder seguir, y una '}' de ese bloque queda sin pareja.
 

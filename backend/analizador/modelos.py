@@ -1,6 +1,6 @@
 """Estructuras que comparten las tres fases y que el servidor envía al frontend.
 
-Este archivo es el CONTRATO entre el analizador (grupo) y la interfaz.
+Este archivo es el CONTRATO entre el analizador y la interfaz.
 No cambies los nombres de los campos: el frontend los lee tal cual.
 """
 
@@ -69,7 +69,9 @@ def columna(codigo: str, lexpos: int) -> int:
     # Se cuenta en unidades UTF-16 porque así mide el editor de la interfaz
     # (String.length en JS); con un emoji en la línea, contar caracteres de
     # Python dejaría el subrayado del error corrido una posición.
-    return len(codigo[inicio_linea:lexpos].encode("utf-16-le")) // 2 + 1
+    # surrogatepass: un byte inválido del archivo llega como suplente suelto y
+    # también ocupa una unidad.
+    return len(codigo[inicio_linea:lexpos].encode("utf-16-le", "surrogatepass")) // 2 + 1
 
 
 def a_dict(obj) -> dict:

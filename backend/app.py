@@ -27,15 +27,19 @@ def salud():
 @app.post("/api/analizar")
 def analizar():
     """Recibe {codigo, archivo} y devuelve el resultado de las tres fases."""
-    datos = request.get_json(silent=True) or {}
+    datos = request.get_json(silent=True)
+    # Un JSON válido que no es objeto ([1], "x", 5) no trae campos: es un 400, no un 500.
+    if not isinstance(datos, dict):
+        datos = {}
     codigo = datos.get("codigo")
     archivo = str(datos.get("archivo") or "main.go")[:120]
     if not isinstance(codigo, str):
         return jsonify(error="Falta el campo 'codigo' (texto)."), 400
     if len(codigo) > MAX_CODIGO:
         return jsonify(error="El archivo es demasiado grande para analizarlo."), 413
-    # Los editores de Windows guardan CRLF; PLY contaría mal las columnas.
-    codigo = codigo.replace("\r\n", "\n").replace("\r", "\n")
+    # Los editores de Windows guardan CRLF; el \r antes del salto no cambia
+    # nada en Go. Un \r suelto se deja: Go lo toma como espacio en blanco.
+    codigo = codigo.replace("\r\n", "\n")
     return jsonify(servicio.analizar(codigo, archivo))
 
 

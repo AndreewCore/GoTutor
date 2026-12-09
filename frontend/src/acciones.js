@@ -95,7 +95,7 @@ async function handleUpload(list) {
   if (!ok.length) return;
   // Si se repite un nombre dentro de la misma subida, gana el último.
   const byName = new Map();
-  for (const f of ok) byName.set(f.name, {name:f.name, code:(await f.text()).replace(/\r\n?/g, '\n')});
+  for (const f of ok) byName.set(f.name, {name:f.name, code:(await f.text()).replace(/\r\n/g, '\n')});
   const files = [...byName.values()];
   const clashes = files.filter(f => st.draft.files.some(d => d.name === f.name)).map(f => f.name);
   const current = isMulti() ? `los ${st.draft.files.length} archivos actuales` : `el archivo actual (${activeFile().name})`;

@@ -68,7 +68,7 @@ class PruebasRespuesta(unittest.TestCase):
 
     def test_marcas_del_semantico_llegan_al_arbol(self):
         def semantico(ast, codigo):
-            """Marca un nodo como lo haría el grupo al encontrar un error."""
+            """Marca un nodo como lo haría el analizador al encontrar un error."""
             ast.hijos[0].error = "sem"
             return [], [ErrorAnalisis("sem", 3, 1, "m")]
 

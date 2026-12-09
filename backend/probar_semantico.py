@@ -2,7 +2,7 @@
 
 Uso (desde backend/):
     python probar_semantico.py ../algoritmos/algoritmo1.go
-    python probar_semantico.py ../algoritmos/algoritmo2.go --usuario Danilogb18
+    python probar_semantico.py ../algoritmos/algoritmo2.go --usuario <usuarioGit>
 
 Genera logs/semantico-<usuarioGit>-<dd-mm-aaaa>-<HHhMM>.txt con la tabla de
 símbolos y los errores semánticos, el log que pide la entrega del avance 3.
@@ -39,7 +39,10 @@ def main(argv: list[str] | None = None) -> int:
     from analizador.semantico import analizar_semantico
     from analizador.sintactico import analizar_sintactico
 
-    codigo = args.archivo.read_text(encoding="utf-8")
+    # Sin el modo de saltos universal de Python, que cambiaría un \r suelto
+    # por un salto de línea; Go lo toma como espacio en blanco.
+    with open(args.archivo, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        codigo = f.read().replace("\r\n", "\n")
 
     # Igual que la API: el semántico solo corre si las fases anteriores terminaron sin errores.
     for fase, funcion, script in (("lex", analizar_lexico, "probar_lexico.py"),

@@ -2,7 +2,7 @@
 
 Uso (desde backend/):
     python probar_sintactico.py ../algoritmos/algoritmo1.go
-    python probar_sintactico.py ../algoritmos/algoritmo2.go --usuario Danilogb18
+    python probar_sintactico.py ../algoritmos/algoritmo2.go --usuario <usuarioGit>
 
 Genera logs/sintactico-<usuarioGit>-<dd-mm-aaaa>-<HHhMM>.txt con el árbol
 sintáctico y los errores, el log que pide la entrega del avance 2.
@@ -39,7 +39,10 @@ def main(argv: list[str] | None = None) -> int:
     from analizador.lexico import analizar_lexico
     from analizador.sintactico import analizar_sintactico
 
-    codigo = args.archivo.read_text(encoding="utf-8")
+    # Sin el modo de saltos universal de Python, que cambiaría un \r suelto
+    # por un salto de línea; Go lo toma como espacio en blanco.
+    with open(args.archivo, encoding="utf-8", errors="surrogateescape", newline="") as f:
+        codigo = f.read().replace("\r\n", "\n")
 
     # Igual que la API: el parser solo corre si el léxico terminó sin errores,
     # porque los caracteres que el lexer descarta dejarían errores sintácticos
