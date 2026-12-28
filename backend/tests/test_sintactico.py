@@ -846,7 +846,11 @@ class Conformidad(unittest.TestCase):
     def test_primer_parametro_de_tipo_que_empieza_como_expresion(self):
         self.comprobar(True, "type T[P (int),] struct{}", "type T[P *int | ~string] struct{}", "type T[P *struct{}] struct{}",
                        "type T[P *struct{} | ~int | string, Q any] struct{}", "type T[P *int | []int,] struct{}",
-                       "type T [N * 2]int", "type T [f(1)]int")
+                       "type T [N * 2]int", "type T [f(1)]int", "type T[P ([]int)] struct{}", "type T[P (func())] = []P",
+                       "type T[P *([]int)] struct{}", "type T[P ([]int) | string] struct{}", "type T [P (C)]int")
+        self.assertIn("TypeParam", tipos_en("package p\ntype T[P ([]int)] struct{}\n"))
+        self.assertNotIn("TypeParam", tipos_en("package p\ntype T [P (C)]int\n"))
+        self.comprobar(False, "type T[3] = int", "type T[P (C)] = int")
         self.comprobar(False, "type T[2 | ~string] struct{}", "type T[a.b *struct{}] struct{}")
 
     def test_parametros_que_no_son_nombres(self):

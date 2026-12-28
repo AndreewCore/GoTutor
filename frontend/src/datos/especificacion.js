@@ -85,7 +85,7 @@ export const CAPITULOS = [
     {id:"Semicolons", titulo:"Punto y coma", fase:"lex", donde:["punto_y_coma.py"],
       puntos:[
         {cita:"When the input is broken into tokens, a semicolon is automatically inserted into the token stream immediately after a line's final token if that token is",
-          nota:"Se inserta tras un identificador, un literal, break, continue, fallthrough, return, ++, --, ), ] o }. Por eso la llave de apertura va en la misma línea.",
+          nota:"Se inserta tras un identificador, un literal, break, continue, fallthrough, return, ++, --, ), ] o }. Por eso la llave que sigue a func main() va en la misma línea: el ) final insertaría un ';'.",
           bien:"func main() {\n\tx := 1\n\tx++\n}",
           mal:"func main()\n{\n}",
           fase:"syn",
@@ -153,7 +153,7 @@ export const CAPITULOS = [
     {id:"Imaginary_literals", titulo:"Literales imaginarios", fase:"lex", donde:["lexico.py"],
       puntos:[
         {cita:"An imaginary literal represents the imaginary part of a complex constant. It consists of an integer or floating-point literal followed by the lowercase letter i.",
-          nota:"Forma un solo token IMAG_LIT con cualquier base.",
+          nota:"Forma un solo token IMAGINARIO con cualquier base.",
           bien:"const a, b = 2.71828i, 0x10i"}
       ]},
     {id:"Rune_literals", titulo:"Literales de runa", fase:"lex", donde:["lexico.py"],
@@ -188,7 +188,7 @@ export const CAPITULOS = [
       limite:"El límite para exponentes de punto flotante y textos constantes (un millón de caracteres) es menor que el del compilador oficial.",
       puntos:[
         {cita:"Numeric constants represent exact values of arbitrary precision and do not overflow.",
-          nota:"Se calculan con enteros y fracciones exactas de Python, no con float.",
+          nota:"Se calculan con enteros y fracciones exactas de Python. Solo se redondean al darles un tipo de punto flotante.",
           bien:"const grande = 1 << 100\nconst chico = grande >> 98"},
         {cita:"It is an error if the constant value cannot be represented as a value of the respective type.",
           nota:"El valor se conoce al analizar, así que el desborde se detecta sin ejecutar.",
@@ -378,7 +378,7 @@ export const CAPITULOS = [
     {id:"Map_types", titulo:"Maps", fase:"sem", donde:["nucleo.py"],
       puntos:[
         {cita:"The comparison operators == and != must be fully defined for operands of the key type; thus the key type must not be a function, map, or slice.",
-          nota:"También se rechazan los structs y arreglos que contienen alguno de ellos, y un parámetro de tipo sin comparable.",
+          nota:"También se rechazan los structs y arreglos que contienen alguno de ellos, y un parámetro de tipo cuya restricción admita alguno que no se compara (any, por ejemplo).",
           bien:"var m map[string]int",
           mal:"var m map[[]int]string",
           fase:"sem",
@@ -933,7 +933,7 @@ export const CAPITULOS = [
     {id:"Receive_operator", titulo:"Operador de recepción", fase:"sem", donde:["expresiones.py"],
       puntos:[
         {cita:"The channel direction must permit receive operations, and the type of the receive operation is the element type of the channel.",
-          nota:"Con dos variables se obtiene también si el canal sigue abierto.",
+          nota:"Con dos variables, la segunda dice si el valor se envió de verdad (true) o es el valor cero de un canal cerrado y vacío (false).",
           bien:"func f(c <-chan int) (int, bool) { v, ok := <-c; return v, ok }",
           mal:"func f(c chan<- int) int { return <-c }",
           fase:"sem",
@@ -942,7 +942,7 @@ export const CAPITULOS = [
     {id:"Conversions", titulo:"Conversiones", fase:"sem", donde:["expresiones.py"],
       puntos:[
         {cita:"A constant value x can be converted to type T if x is representable by a value of T.",
-          nota:"int(2.0) es válido; int(2.5) pierde los decimales.",
+          nota:"int(2.0) es válido. int(2.5) no compila porque la constante no es entera; una variable float64 sí se convierte y pierde los decimales al ejecutar.",
           bien:"var n = int(2.0)",
           mal:"var n = int(2.5)",
           fase:"sem",
@@ -1259,7 +1259,7 @@ export const CAPITULOS = [
     {id:"Close", titulo:"close", fase:"sem", donde:["integradas.py"],
       puntos:[
         {cita:"It is an error if ch is a receive-only channel.",
-          nota:"Solo quien envía cierra el canal.",
+          nota:"Depende de la dirección del tipo: se cierra un chan T o un chan<- T.",
           bien:"func f(c chan<- int) { close(c) }",
           mal:"func f(c <-chan int) { close(c) }",
           fase:"sem",

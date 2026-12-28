@@ -96,6 +96,12 @@ def importar(az: N.Analizador, n: Nodo) -> None:
         # Copias propias de este análisis: el resumen del paquete se comparte y aquí se cuentan los usos.
         copias = []
         for obj in paquete.ambito.objetos.values():
+            if obj.exportado and obj.nombre in az.global_.objetos:
+                reportar(az, N.R_REDECL, n, f"'{obj.nombre}' de '{ruta}' choca con otro import: ese nombre ya está "
+                                            "declarado.",
+                         "Importa uno de los dos paquetes sin el punto.", texto=ruta)
+                break  # con un nombre basta: dos paquetes parecidos comparten decenas
+        for obj in paquete.ambito.objetos.values():
             if obj.exportado and obj.nombre not in az.global_.objetos:
                 propio = copy.copy(obj)
                 propio.simbolo = Simbolo(nombre=obj.nombre, tipo="", categoria="", ambito="", linea=n.linea)

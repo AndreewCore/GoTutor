@@ -383,6 +383,10 @@ def p_spec_type(p):
                  | ID tparams_decl tipo"""
     tparams = p[2] if len(p) == 4 else []
     tipo = p[len(p) - 1]
+    if len(p) == 3 and getattr(tipo, "largo", None) is not None:
+        # `type T[P ([]int)] struct{}` se leyó como un arreglo de largo P([]int).
+        tparams = _largo_a_tparams(tipo.largo)
+        tipo = tipo.hijos[0] if tparams else tipo
     if tipo.tipo == "Type" and tipo.dato.startswith("struct{") and getattr(tipo, "es_struct", False):
         # Mismo nodo que el avance 2: el struct con sus campos como hijos.
         p[0] = Nodo("StructDecl", p[1], p.lineno(1), [*tparams, *tipo.hijos])
@@ -392,9 +396,15 @@ def p_spec_type(p):
 
 def p_spec_type_alias(p):
     """spec_type : ID ASIGNA tipo
-                 | ID tparams_decl ASIGNA tipo"""
+                 | ID tparams_decl ASIGNA tipo
+                 | ID CORCHETE_IZQ expresion CORCHETE_DER ASIGNA tipo"""
     # Un alias también puede ser genérico (type A[P any] = Lista[P]).
     tparams = p[2] if len(p) == 5 else []
+    if len(p) == 7:
+        tparams = _largo_a_tparams(p[3])
+        if not tparams:
+            _error_en(p, 5, "Token inesperado: '='.",
+                      "Un alias genérico lleva parámetros con su restricción: type A[P any] = []P.")
     p[0] = Nodo("TypeAlias", p[1], p.lineno(1), [*tparams, p[len(p) - 1]])
 
 
@@ -449,6 +459,29 @@ def p_tparams_decl(p):
         else:
             restriccion = resto[0].hijos[0]
     p[0] = [Nodo("TypeParam", nombre, p[2].linea, [restriccion]), *resto]
+
+
+def _tiene_tipo_claro(e: Nodo) -> bool:
+    """True si la expresión solo puede ser un tipo (`([]int)`, `*(func())`), con la misma regla que el parser de Go."""
+    if e.tipo in ("Type", "MapType"):
+        return True
+    return e.tipo in ("ParenExpr", "UnaryExpr", "BinaryExpr") and any(_tiene_tipo_claro(h) for h in e.hijos)
+
+
+def _largo_a_tparams(e: Nodo) -> list[Nodo]:
+    """El parámetro de tipo que se leyó como largo de un arreglo, o [] si es de verdad un largo.
+
+    `[P ([]int)]` y `[P *(func()) | string]` no necesitan la coma final porque
+    dentro hay algo que solo puede ser un tipo; `[P (C)]` es la llamada P(C).
+    """
+    partes = [e]
+    while partes[-1].tipo == "BinaryExpr" and partes[-1].dato == "|":
+        partes.append(partes[-1].hijos[0])
+    primera = partes[-1]
+    claro = any(_tiene_tipo_claro(x.hijos[1]) for x in partes[:-1]) or any(
+        _tiene_tipo_claro(h) for h in primera.hijos if primera.tipo in ("CallExpr", "BinaryExpr"))
+    nombre, restriccion = _expr_a_tparam(e) if claro else (None, None)
+    return [Nodo("TypeParam", nombre, e.linea, [restriccion])] if nombre and restriccion else []
 
 
 def p_tparam_mixto(p):

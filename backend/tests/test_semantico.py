@@ -605,6 +605,16 @@ class PruebasConformidad(_ConReglas):
         self.rechaza("Estructuras de control", "func f[T any](x, y T) { switch x { case y: } }")
         self.acepta("func f[T comparable](x, y T) { switch x { case y: } }", "func f(s []int) { switch s { case nil: } }")
 
+    def test_case_sobre_una_interfaz(self):
+        self.rechaza("Estructuras de control", "func f(x any, s []int) { switch x { case s: } }",
+                     "func f(x any) { switch x { case byte(1): case uint8(1): } }",
+                     "func f(x any) { switch x { case 'a': case int32(97): } }")
+        self.acepta("func f(x any) { switch x { case nil, byte(1), int8(1), 1: } }")
+
+    def test_range_declara_al_menos_una_variable(self):
+        self.rechaza("Declaración corta", "func f() { for _ := range 3 { } }", "func f(s []int) { for _, _ := range s { } }")
+        self.acepta("func f(s []int) { for _, v := range s { _ = v }; for _, _ = range s { } }")
+
     def test_string_en_append_y_copy_solo_con_byte(self):
         self.acepta('func f(s []byte) { s = append(s, "abc"...); copy(s, "abc") }',
                     'type L []byte\nfunc f(s L) { s = append(s, "abc"...); copy(s, "abc") }')
@@ -617,6 +627,13 @@ class PruebasConformidad(_ConReglas):
             with self.subTest(uso):
                 r = servicio.analizar(f'package main\nimport . "fmt"\n{uso}\nfunc main() {{}}\n', "main.go", escribir_logs=False)
                 self.assertEqual(len(r["fases"]["sem"]["errores"]), esperados)
+
+    def test_dos_imports_con_punto_que_chocan(self):
+        r = servicio.analizar('package main\nimport . "bytes"\nimport . "strings"\nvar _, _ = NewBuffer, NewReplacer\n'
+                              "func main() {}\n", "main.go", escribir_logs=False)
+        errores = r["fases"]["sem"]["errores"]
+        self.assertEqual([e["linea"] for e in errores], [3])
+        self.assertTrue(errores[0]["mensaje"].startswith("[Redeclaración]"))
 
     def test_nil_repetido_en_type_switch(self):
         self.rechaza("Estructuras de control", "func f(x any) { switch x.(type) { case nil: case nil: } }",

@@ -856,10 +856,17 @@ def _valor_case(az: N.Analizador, v: Nodo, tag: E.Op, vistos: dict) -> None:
                  "Haz el switch sobre un valor comparable con ==.")
         return
     if T.es_interfaz(tag.tipo) and not T.es_interfaz(op.tipo):
+        if not T.sin_tipo(op.tipo) and not T.comparable(op.tipo):
+            reportar(az, N.R_CTRL, v, f"No se puede comparar una interfaz con un valor de tipo '{op.tipo}': ese tipo "
+                                      "no se compara con ==.",
+                     "Usa un type switch (switch x.(type)) para distinguir tipos.")
+            return
         convertido = E.asignar(az, op, tag.tipo, v, "case", valor_nodo=v)
         if convertido is not None and op.modo == E.CONST and not isinstance(op.valor, bool):
             # En una interfaz el tipo dinámico cuenta: float32(10) y float64(10) son distintos.
-            clave = (str(T.por_defecto(op.tipo)), type(op.valor).__name__, op.valor)
+            dinamico = T.por_defecto(op.tipo)
+            nombre = dinamico.canon if isinstance(dinamico, T.Basico) else str(dinamico)  # byte y uint8 son el mismo
+            clave = (nombre, type(op.valor).__name__, op.valor)
             if clave in vistos:
                 reportar(az, N.R_CTRL, v, f"El valor {C.texto(op.valor)} aparece en dos case del switch "
                                           f"(el otro en la línea {vistos[clave]}).",
@@ -1047,6 +1054,9 @@ def _range(az: N.Analizador, s: Nodo, clave: Nodo, valor_n: Nodo, coleccion: Nod
     if s.dato == "range =":
         return
     nombres = [v.dato for v in (clave, valor_n) if v.tipo == "Ident" and v.dato != "_"]
+    if variables and all(v.tipo == "Ident" for v in variables) and not nombres:
+        reportar(az, N.R_CORTA, s, "No hay variables nuevas a la izquierda de ':='.",
+                 "Si no necesitas ninguna, escribe for range x.", texto="range")
     if len(nombres) != len(set(nombres)):
         reportar(az, N.R_CORTA, s, "La misma variable aparece dos veces en el range.", "Usa nombres distintos.",
                  texto="range")
