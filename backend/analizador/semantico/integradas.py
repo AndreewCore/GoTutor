@@ -89,7 +89,7 @@ def _medida(az, n, x: E.Op, nombre: str) -> E.Op:
         return _error(az, n, nombre, f"{nombre}(nil) no tiene sentido: nil no tiene tipo.",
                       "Pasa un slice, map, string o canal.")
     if x.modo == E.CONST and T.es_string(x.tipo) and nombre == "len":
-        return E.Op(E.CONST, T.INT, len(x.valor.encode("utf-8", "surrogatepass")), n)
+        return E.Op(E.CONST, T.INT, C.largo_string(x.valor), n)
 
     def admite(s):
         """El argumento tiene longitud (y capacidad, para cap)."""
@@ -113,10 +113,17 @@ def _medida(az, n, x: E.Op, nombre: str) -> E.Op:
 
 
 def _tiene_llamadas(n: Nodo | None) -> bool:
-    """len(a) de un arreglo es constante salvo que la expresión llame funciones o reciba de canales."""
-    if n is None:
+    """len(a) de un arreglo es constante salvo que la expresión llame funciones o reciba de canales.
+
+    `efecto` lo deja E._llamada: las conversiones y las integradas constantes no son llamadas.
+    """
+    # El cuerpo de un func(){...} no se ejecuta al evaluar la expresión.
+    if n is None or n.tipo == "FuncLit":
         return False
-    if n.tipo == "CallExpr" or (n.tipo == "UnaryExpr" and n.dato == "<-"):
+    efecto = getattr(n, "efecto", "llamada")
+    if n.tipo == "CallExpr" and efecto == "constante":
+        return False
+    if (n.tipo == "CallExpr" and efecto == "llamada") or (n.tipo == "UnaryExpr" and n.dato == "<-"):
         return True
     return any(_tiene_llamadas(h) for h in n.hijos)
 
@@ -231,7 +238,8 @@ def _tamano(az, n, a: Nodo) -> int | None:
             return None
         return int(v)
     if op.desplazado and T.sin_tipo(op.tipo):
-        return -1  # make([]int, 1. << s): el desplazamiento sin tipo es un int
+        # make([]int, 1. << s): el desplazamiento sin tipo es un int
+        return -1 if E.pendientes_caben(az, op, T.INT, n) else None
     if not T.es_entero(op.tipo):
         reportar(az, N.R_INTEG, n, f"Los tamaños de make son enteros, y '{E.texto_expr(a)}' es de tipo "
                                    f"'{T.mostrar(op.tipo)}'.",
@@ -387,14 +395,23 @@ def _extremo(az, n, ops, nombre) -> E.Op:
                                          f"con '{T.mostrar(b.tipo)}'.",
                           "Convierte los valores a un mismo tipo.")
         if a.modo == E.CONST and b.modo == E.CONST:
-            mejor = a.valor if C.comparar("<" if nombre == "min" else ">", a.valor, b.valor) or a.valor == b.valor \
-                else b.valor
+            try:
+                mejor = a.valor if C.comparar("<=" if nombre == "min" else ">=", a.valor, b.valor) else b.valor
+            except C.ErrorConstante as e:
+                return _error(az, n, nombre, f"{nombre} no puede comparar sus constantes: {e}.", "Usa valores más chicos.")
             actual = E.Op(E.CONST, a.tipo, mejor, n)
+        elif T.sin_tipo(a.tipo) and (a.desplazado or b.desplazado):
+            actual = E._desplazado(n, a.tipo, a, b)
         else:
             actual = E.Op(E.VALOR, a.tipo, nodo=n)
     if not T.ordenado(actual.tipo):
         return _error(az, n, nombre, f"{nombre} compara valores ordenados (números o strings), no '{T.mostrar(actual.tipo)}'.",
                       "Usa números o strings.")
+    if actual.modo != E.CONST and T.sin_tipo(actual.tipo):
+        # Como el compilador, el resultado no constante toma ya su tipo por defecto, no el del contexto.
+        if not E.desplazamiento_por_defecto(az, actual, n):
+            return E.invalido(n)
+        actual.tipo = T.por_defecto(actual.tipo)
     return E.Op(actual.modo, actual.tipo, actual.valor, n)
 
 

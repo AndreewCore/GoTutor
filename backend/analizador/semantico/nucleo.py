@@ -132,6 +132,8 @@ class Analizador:
         self.tipos_declarados: list[tuple[Nombrado, Nodo]] = []
         self.importa_con_punto = False
         self.iota: int | None = None
+        # Bytes que aún pueden ocupar los strings constantes (ver E._reservar_texto).
+        self.memoria_textos = 64 * 1024 * 1024
         # Pila de for/switch/select abiertos para break y continue: (clase, etiqueta).
         self.saltos: list[tuple[str, str | None]] = []
         self.etiquetas: dict[str, Objeto] | None = None

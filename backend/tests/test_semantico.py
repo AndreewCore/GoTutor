@@ -497,5 +497,134 @@ func main() {
 }""")
 
 
+class PruebasLimitesConstantes(_ConReglas):
+    """Constantes enormes, strings como bytes y len constante; el resultado esperado es el del compilador de Go."""
+
+    def assertConst(self, expresion: str, esperado: str, previo: str = ""):
+        """Exige que `expresion` sea una constante bool igual a `esperado` ("true" o "false").
+
+        Un map literal con la clave repetida es un error, así que delata el valor de la constante.
+        """
+        mapa = f"{previo}\nconst c = {expresion}\nvar m = map[bool]int{{c: 1, %s: 2}}\n"
+        otro = "false" if esperado == "true" else "true"
+        self.assertSinErrores(mapa % otro + en_main("fmt.Println(m)"))
+        self.assertNotEqual(errores_sem(mapa % esperado + en_main("fmt.Println(m)")), [], expresion)
+
+    def test_exponentes_enormes(self):
+        for literal in ("0x1p400000000", "0x1p-400000000", "1e400000000", "1e-400000000", "0x1p400000000i",
+                        "0x1p" + "9" * 5000, "1e" + "9" * 5000, "-1e400000000"):
+            with self.subTest(literal[:20]):
+                self.assertSinErrores(f"const x = {literal}\n" + en_main("fmt.Println()"))
+        # Go los acepta: es un límite del analizador, y se dice en vez de inventar un valor.
+        for expresion in ("1e7002 / 1e7001", "1e7000 * 2", "1 / 1e-7000", "1e7001 > 1e7000", "-1e7000 == -1e7000",
+                          "1e7000i == 1e7000i", "min(1e7000, 1e7001)", "-(-1e7002) / 1e7001"):
+            with self.subTest(expresion):
+                mensajes = errores_sem(f"const x = {expresion}\n" + en_main("fmt.Println()"))
+                self.assertTrue(mensajes and "límite del analizador" in mensajes[0], mensajes)
+        self.assertConst("1e7000 > 1e5000 && -1e7000 < 1e-7000 && 1e-7000 > 0", "true")
+        # Decimales y hexadecimales comparten el umbral: el orden entre ellos se conserva.
+        self.assertConst("1e5001 < 0x1p18000 && 1e6021 > 0x1p19999 && 1e6020 < 0x1p20001 && 1e5002 / 1e5001 == 10", "true")
+        self.assertConst("float64(1e-7000) == 0 && complex128(1e-7000i) == 0", "true")
+        self.assertRegla("var x float64 = 0x1p400000000\n" + en_main("fmt.Println(x)"), "Representación de constantes")
+        self.assertConst("1e4002 / 1e4001 == 10", "true")
+
+    def test_flotantes_hexadecimales_exactos(self):
+        self.assertConst("0x1.8p1 == 3 && 0x.8p0 == 0.5 && 0x10p-4 == 1", "true")
+
+    def test_flotantes_multiplicados_muchas_veces(self):
+        for inicial in ("1e5000", "1e-5000", "1.000000001", "1e5000i"):
+            with self.subTest(inicial):
+                lineas = [f"const c0 = {inicial}"] + [f"const c{i} = c{i - 1} * c{i - 1}" for i in range(1, 60)]
+                mensajes = errores_sem("\n".join(lineas) + "\n" + en_main("fmt.Println()"))
+                self.assertTrue(mensajes and "límite del analizador" in mensajes[0], mensajes)
+
+    def test_strings_duplicados(self):
+        lineas = ['const c0 = "0123456789abcdef"'] + [f"const c{i} = c{i - 1} + c{i - 1}" for i in range(1, 60)]
+        self.assertSinErrores("\n".join(lineas[:15]) + "\n" + en_main("fmt.Println(c14)"))
+        self.assertRegla("\n".join(lineas) + "\n" + en_main("fmt.Println()"), "Representación de constantes")
+
+    def test_muchos_strings_grandes(self):
+        # Cada uno cabe en el límite por string, pero juntos ocuparían más de 500 MB.
+        lineas = ['const c0 = "0123456789abcdef"'] + [f"const c{i} = c{i - 1} + c{i - 1}" for i in range(1, 16)]
+        grupo = "const (\n\td0 = c15 + \"a\"\n" + "".join(f"\td{i}\n" for i in range(1, 1000)) + ")\n"
+        self.assertRegla("\n".join(lineas) + "\n" + grupo + en_main("fmt.Println()"), "Representación de constantes")
+
+    def test_concatenacion_larga_en_una_expresion(self):
+        # Los resultados intermedios no se conservan: no cuentan para el límite.
+        partes = " +\n\t".join(['"' + "x" * 300 + '"'] * 600)
+        self.assertSinErrores(f"const x = {partes}\nvar a [len(x) - 179999]int\n" + en_main("fmt.Println(a[0])"))
+
+    def test_enteros_de_muchas_cifras(self):
+        self.assertSinErrores(f"const x = {'9' * 154}\n" + en_main("fmt.Println()"))
+        self.assertSinErrores(f"const x = 0.{'9' * 5000}\n" + en_main("fmt.Println(x)"))
+        self.assertSinErrores(f"const x = {'9' * 200}i\n" + en_main("fmt.Println()"))
+        for literal in ("9" * 200, "9" * 4301, "0x" + "f" * 150, "9" * 10001, "0." + "9" * 12000):
+            with self.subTest(len(literal)):
+                self.assertRegla(f"const x = {literal}\n" + en_main("fmt.Println()"), "Representación de constantes")
+        self.assertEqual(tipo_literal("9" * 10001), "int")
+
+    def test_desplazamiento_enorme_con_tipo(self):
+        for expresion in ("uint(1) << 10001", "uint(1) >> 10001", "uint(1) << 1000"):
+            with self.subTest(expresion):
+                self.assertRegla(f"const x = {expresion}\n" + en_main("fmt.Println()"), "Operaciones permitidas")
+
+    def test_strings_son_bytes(self):
+        for expresion in (r'len("\xff") == 1', r'len("\377\u00e9") == 3', r'"\xc3\xa9" == "é"', r'"\xc3" + "\xa9" == "é"',
+                          r'"\xe2" + "\x82" + "\xac" == "€"', r'"\xff" > "😀"', r'"\xff" != "ÿ"', r"'\xff' == 255",
+                          r'string(rune(0xd800)) == "\uFFFD"', 'len(`é\\n`) == 4'):
+            with self.subTest(expresion):
+                self.assertConst(expresion, "true")
+
+    def test_mensaje_con_bytes_sueltos(self):
+        mensajes = errores_sem(en_main(r'switch "a" {' + '\ncase "\\xff", "\\xff":\n}\nfmt.Println()'))
+        self.assertTrue(any(r'"\xff"' in m for m in mensajes), mensajes)
+        "".join(mensajes).encode("utf-8")
+
+    def test_len_constante_de_un_arreglo(self):
+        previo = "var v = 1\nvar s []int\nvar ch chan int\n\nfunc f() int { return 1 }\n\n"
+        for elemento in ("[1]int{int(1)}", "[1]int{int(v)}", '[1]int{len("a")}', "[1]int{min(1, 2)}",
+                         "[1]func(){func() { f() }}", "[1]func(){func() { <-ch }}"):
+            with self.subTest(elemento):
+                self.assertSinErrores(previo + f"const n = len({elemento})\n" + en_main("fmt.Println(n, s)"))
+        for elemento in ("[1]int{f()}", "[1]int{int(f())}", "[1]int{len(s)}", "[1]int{<-ch}", "[1]*int{new(int)}",
+                         "[1]int{len([1]int{f()})}"):
+            with self.subTest(elemento):
+                self.assertRegla(previo + f"const n = len({elemento})\n" + en_main("fmt.Println(s)"), "Constantes")
+
+    def test_float32_se_redondea_una_vez(self):
+        for expresion in ("float32(0x1.00000100000001p0) == 0x1.000002p0", "float32(0x1.000001p0) == 1",
+                          "float32(0x1.8p-149) == 0x1p-148", "float32(0x1.fffffefffp127) == 0x1.fffffep127",
+                          "float32(0x1p-150) == 0", "float32(-0x1.00000100000001p0) == -0x1.000002p0"):
+            with self.subTest(expresion):
+                self.assertConst(expresion, "true")
+
+    def test_constante_en_una_interfaz_cabe_en_su_tipo_por_defecto(self):
+        self.assertSinErrores("var x any = 1 << 40\n" + en_main("fmt.Println(x)"))
+        for cuerpo in ("var x any = 1 << 100\nfmt.Println(x)", "var x any = 1e400\nfmt.Println(x)",
+                       "fmt.Println(1 << 100)", "var x any\nfmt.Println(x == 1<<100)"):
+            with self.subTest(cuerpo):
+                self.assertRegla(en_main(cuerpo), "Representación de constantes")
+        self.assertIn("'int'", errores_sem(en_main("fmt.Println(1 << 100)"))[0])
+
+    def test_constante_desplazada_cabe_en_el_tipo_del_contexto(self):
+        previo = "var n uint\nvar y uint8\nvar s []int\n\nfunc f(a uint8) {}\n\n"
+        for valor in ("255 << n", "1<<n + 255", "-(1 << n)", "^(1 << n)", "y + 255<<n"):
+            with self.subTest(valor):
+                self.assertSinErrores(previo + f"var x uint8 = {valor}\n" + en_main("fmt.Println(x)"))
+        for valor in ("256 << n", "-1 << n", "1<<n + 256", "-(256 << n)", "y + 256<<n", "(256 << n) << n",
+                      "uint8(256 << n)"):
+            with self.subTest(valor):
+                self.assertRegla(previo + f"var x uint8 = {valor}\n" + en_main("fmt.Println(x)"),
+                                 "Representación de constantes")
+        # min y max dan un int, no el tipo del contexto.
+        self.assertRegla(previo + "var x uint8 = min(255 << n, 1)\n" + en_main("fmt.Println(x)"), "Conversión")
+        self.assertSinErrores(previo + "var x int = min(255 << n, 1)\n" + en_main("fmt.Println(x)"))
+        for cuerpo in ("fmt.Println(min(1<<70<<n, 1))", "fmt.Println(max(y, 1, 256<<n))", "f(256 << n)", "y += 256 << n", "x := 1 << 70 << n\nfmt.Println(x)", "fmt.Println(1 << 70 << n)",
+                       "fmt.Println(s[1<<70<<n])", "s = make([]int, 1<<70<<n)", "fmt.Println(y == 256<<n)",
+                       "fmt.Println(1<<70<<n == 1)", "fmt.Println(n << (1 << 64))", "n <<= 1 << 64"):
+            with self.subTest(cuerpo):
+                self.assertRegla(previo + en_main(cuerpo), "Representación de constantes")
+
+
 if __name__ == "__main__":
     unittest.main()
