@@ -8,10 +8,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import aislamiento
 import servicio
 from analizador.modelos import ErrorAnalisis, Nodo, Simbolo, Token
 import app as modulo_app
-from app import MAX_CODIGO, app
+from app import CABECERAS, MAX_CODIGO, MAX_CUERPO, app, limite
 
 CODIGO = 'package main\n\nfunc main() {\n}\n'
 
@@ -68,7 +69,7 @@ class PruebasServicio(unittest.TestCase):
     def test_excepcion_del_analizador_se_reporta_como_fallo(self):
         with mock.patch.object(servicio, "analizar_lexico", _lex_ok), \
              mock.patch.object(servicio, "analizar_sintactico", side_effect=KeyError("x")), \
-             mock.patch("traceback.print_exc"):
+             mock.patch("traceback.print_tb"), mock.patch("builtins.print"):
             r = self.analizar()
         self.assertEqual(r["fases"]["syn"]["estado"], "fallo")
         self.assertIn("sintactico.py", r["fases"]["syn"]["errores"][0]["mensaje"])
@@ -77,6 +78,7 @@ class PruebasServicio(unittest.TestCase):
 class PruebasApi(unittest.TestCase):
     def setUp(self):
         self.cliente = app.test_client()
+        limite.reiniciar()
 
     def test_salud(self):
         self.assertTrue(self.cliente.get("/api/salud").json["ok"])
@@ -85,16 +87,17 @@ class PruebasApi(unittest.TestCase):
         self.assertEqual(self.cliente.post("/api/analizar", json={}).status_code, 400)
 
     def test_analizar(self):
-        with mock.patch.object(servicio, "analizar", return_value={"ok": 1}) as m:
+        with mock.patch.object(aislamiento, "analizar", return_value=b'{"ok": 1}') as m:
             r = self.cliente.post("/api/analizar", json={"codigo": "a\r\nb", "archivo": "x.go"})
         self.assertEqual(r.status_code, 200)
-        m.assert_called_once_with("a\nb", "x.go")
+        self.assertEqual(r.json, {"ok": 1})
+        m.assert_called_once_with("a\nb", "x.go", False, "127.0.0.1")
 
     def test_retorno_de_carro_suelto(self):
         # Solo se normaliza CRLF; un \r suelto es espacio en blanco en Go.
-        with mock.patch.object(servicio, "analizar", return_value={}) as m:
+        with mock.patch.object(aislamiento, "analizar", return_value=b"{}") as m:
             self.cliente.post("/api/analizar", json={"codigo": "a\rb\r\nc"})
-        m.assert_called_once_with("a\rb\nc", "main.go")
+        m.assert_called_once_with("a\rb\nc", "main.go", False, "127.0.0.1")
 
     def test_cuerpo_que_no_es_json(self):
         r = self.cliente.post("/api/analizar", data="codigo=x", content_type="text/plain")
@@ -116,7 +119,7 @@ class PruebasApi(unittest.TestCase):
         for largo, estado in ((0, 200), (1, 200), (MAX_CODIGO - 1, 200), (MAX_CODIGO, 200),
                               (MAX_CODIGO + 1, 413)):
             with self.subTest(largo=largo), \
-                 mock.patch.object(servicio, "analizar", return_value={}) as m:
+                 mock.patch.object(aislamiento, "analizar", return_value=b"{}") as m:
                 r = self.cliente.post("/api/analizar", json={"codigo": "x" * largo})
                 self.assertEqual(r.status_code, estado)
                 self.assertEqual(m.called, estado == 200)
@@ -125,16 +128,73 @@ class PruebasApi(unittest.TestCase):
         # RBVA alrededor del límite de 120 caracteres.
         for largo, esperado in ((1, 1), (119, 119), (120, 120), (121, 120), (500, 120)):
             with self.subTest(largo=largo), \
-                 mock.patch.object(servicio, "analizar", return_value={}) as m:
+                 mock.patch.object(aislamiento, "analizar", return_value=b"{}") as m:
                 self.cliente.post("/api/analizar", json={"codigo": "", "archivo": "a" * largo})
                 self.assertEqual(len(m.call_args.args[1]), esperado)
 
     def test_nombre_de_archivo_ausente_o_raro(self):
         for archivo, esperado in ((None, "main.go"), ("", "main.go"), (5, "5")):
             with self.subTest(archivo=archivo), \
-                 mock.patch.object(servicio, "analizar", return_value={}) as m:
+                 mock.patch.object(aislamiento, "analizar", return_value=b"{}") as m:
                 self.cliente.post("/api/analizar", json={"codigo": "", "archivo": archivo})
                 self.assertEqual(m.call_args.args[1], esperado)
+
+    def test_cuerpo_demasiado_grande(self):
+        """Un cuerpo enorme se rechaza sin leerlo, con el mismo aviso en JSON."""
+        r = self.cliente.post("/api/analizar", data=b"x" * (MAX_CUERPO + 1), content_type="application/json")
+        self.assertEqual(r.status_code, 413)
+        self.assertIn("demasiado grande", r.json["error"])
+
+    def test_json_con_anidamiento_extremo(self):
+        r = self.cliente.post("/api/analizar", data=b"[" * 500_000, content_type="application/json")
+        self.assertEqual(r.status_code, 400)
+
+    def test_analisis_interrumpido_y_servidor_ocupado(self):
+        """Los límites del proceso hijo llegan como un mensaje, no como un error 500."""
+        for exc, estado in ((aislamiento.AnalisisInterrumpido("tardó"), 422), (aislamiento.ServidorOcupado(), 503)):
+            with self.subTest(estado=estado), mock.patch.object(aislamiento, "analizar", side_effect=exc):
+                r = self.cliente.post("/api/analizar", json={"codigo": ""})
+                self.assertEqual(r.status_code, estado)
+                self.assertTrue(r.json["error"])
+                self.assertEqual("Retry-After" in r.headers, estado == 503)
+
+    def test_limite_de_peticiones_por_ip(self):
+        """Pasado el límite responde 429 solo a esa IP, y no cuenta las demás rutas."""
+        def pedir(ip):
+            """Pide un análisis desde `ip` y devuelve la respuesta."""
+            return self.cliente.post("/api/analizar", json={"codigo": ""}, environ_base={"REMOTE_ADDR": ip})
+
+        with mock.patch.object(aislamiento, "analizar", return_value=b"{}"), \
+             mock.patch.object(limite, "por_minuto", 2):
+            self.assertEqual([pedir("1.1.1.1").status_code for _ in range(3)], [200, 200, 429])
+            self.assertGreaterEqual(int(pedir("1.1.1.1").headers["Retry-After"]), 1)
+            self.assertEqual(pedir("2.2.2.2").status_code, 200)
+            self.assertEqual(self.cliente.get("/api/salud").status_code, 200)
+
+    def test_x_forwarded_for_no_se_cree(self):
+        """Sin un proxy declarado, inventar la cabecera no esquiva el límite."""
+        with mock.patch.object(aislamiento, "analizar", return_value=b"{}"), \
+             mock.patch.object(limite, "por_minuto", 1):
+            estados = [self.cliente.post("/api/analizar", json={"codigo": ""},
+                                         headers={"X-Forwarded-For": f"9.9.9.{i}"}).status_code for i in range(2)]
+        self.assertEqual(estados, [200, 429])
+
+    def test_cabeceras_de_seguridad(self):
+        """Todas las respuestas llevan las cabeceras, también las de error."""
+        for ruta in ("/api/salud", "/", "/api/no-existe"):
+            with self.cliente.get(ruta) as r:
+                for nombre, valor in CABECERAS.items():
+                    self.assertEqual(r.headers.get(nombre), valor, ruta)
+        self.assertNotIn("unsafe", CABECERAS["Content-Security-Policy"])
+        self.assertEqual(self.cliente.get("/api/salud").headers["Cache-Control"], "no-store")
+
+    def test_sin_depuracion(self):
+        """La consola de depuración permitiría ejecutar Python en el servidor."""
+        self.assertFalse(app.debug)
+        self.assertNotIn("debug=True", Path(modulo_app.__file__).read_text(encoding="utf-8"))
+
+    def test_logs_apagados_por_defecto(self):
+        self.assertFalse(app.config["LOGS"])
 
     def test_frontend_sin_compilar(self):
         with mock.patch.object(modulo_app, "DIST", Path("/ruta/que/no/existe")):

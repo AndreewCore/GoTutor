@@ -29,6 +29,9 @@ GoTutor/
 │   ├── herramientas/stubs/   genera los resúmenes de paquetes con go/types
 │   ├── servicio.py           ejecuta las 3 fases en orden y arma el JSON
 │   ├── bitacora.py           escribe los logs de cada fase en logs/
+│   ├── trabajador.py         proceso hijo: analiza un programa con límites y termina
+│   ├── aislamiento.py        lanza ese proceso y reparte los cupos
+│   ├── tasa.py               límite de peticiones por IP
 │   ├── app.py                API Flask (POST /api/analizar)
 │   ├── probar_lexico.py      corre solo el léxico sobre un .go y deja su log
 │   ├── probar_sintactico.py  corre el sintáctico sobre un .go y deja su log
@@ -71,6 +74,10 @@ Para tener todo en un solo proceso (por ejemplo, en la presentación), ejecuta
 `pnpm build` en `frontend/` y luego `python app.py`. Flask sirve el build en
 http://localhost:8000.
 
+`python app.py` usa Waitress, un servidor de producción, sin modo de depuración.
+Un cambio en el analizador se ve en el siguiente análisis, porque cada uno corre
+en un proceso nuevo; un cambio en `app.py` sí pide reiniciar.
+
 Pruebas: `cd backend && python -m unittest -v`.
 
 - `test_lexico.py`, `test_punto_y_coma.py`: cada apartado de «Lexical elements»
@@ -89,9 +96,12 @@ Pruebas: `cd backend && python -m unittest -v`.
   `go build`.
 - `test_integracion.py`: las tres fases reales sobre `algoritmos/`. Los
   válidos pasan todo y cada archivo de errores falla en su fase y línea.
-- `test_api.py`, `test_contrato.py`, `test_concurrencia.py`, `test_bitacora.py`:
-  API (con valores límite de tamaño), JSON que lee la interfaz, candado entre
-  peticiones y logs.
+- `test_api.py`, `test_contrato.py`, `test_bitacora.py`: API (con valores límite
+  de tamaño y cabeceras de seguridad), JSON que lee la interfaz y logs.
+- `test_aislamiento.py`, `test_tasa.py`: los límites del proceso hijo, los cupos,
+  el límite por IP y una batería de entradas hostiles que pasa por la API real.
+- `test_imports.py`: falla si el analizador importa un módulo fuera de la lista
+  permitida o usa `eval`, `exec` o un proceso.
 - `test_probar.py`: los scripts `probar_*.py` escriben solo el log de su fase
   y devuelven 1 si una fase anterior tiene errores.
 - `test_especificacion.py`: la vista Documentación. Sus ejemplos se analizan de
@@ -298,7 +308,33 @@ lo hace y ejemplos que se pueden abrir en Análisis libre. Las secciones que sol
 describen la ejecución se marcan como tales, y las que no se cumplen del todo
 dicen su límite. El contenido está en `frontend/src/datos/especificacion.js`.
 
+## Aislamiento
+
+GoTutor nunca compila ni ejecuta el programa del alumno: lo lee como texto. Lo
+que hay que evitar es que una entrada agote el servidor.
+
+- **Proceso desechable.** Cada análisis corre en un proceso hijo nuevo, sin las
+  variables de entorno del servidor. En Linux tiene 5 s de CPU, 512 MB de memoria
+  y no puede crear procesos ni escribir archivos; el servidor lo termina a los
+  10 s. En Windows solo se aplica ese último límite.
+- **Topes.** 100 000 caracteres, 20 000 tokens, 1000 niveles de anidamiento, 100
+  errores mostrados por fase y 4 MB de respuesta.
+- **Turnos.** 4 análisis a la vez, 2 por IP, y 60 por minuto y por IP. Las cuentas
+  se llevan en la memoria de cada proceso del servidor: con varias instancias hace
+  falta además un límite global en la plataforma.
+- **Cabeceras.** Content-Security-Policy sin código en línea, entre otras. Las pone
+  Flask: si otro servidor entrega el frontend, debe repetirlas.
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `GOTUTOR_LOGS` | `1` escribe los logs de abajo | `1` con `python app.py`; apagado con `app:app` |
+| `GOTUTOR_PROXIES` | Cuántos proxies de confianza hay delante, para leer la IP real | `0` |
+| `GOTUTOR_ANALISIS_POR_MINUTO` | Límite por IP | `60` |
+
 ## Logs
+
+Los logs son para el uso local: guardan el código analizado, así que en la web
+quedan apagados (ver `GOTUTOR_LOGS`).
 
 Cada análisis escribe en `backend/logs/` un archivo por cada fase que se ejecutó:
 
@@ -339,7 +375,13 @@ usar otro nombre: `GOTUTOR_USUARIO_GIT=MiUsuario python app.py`, o
 ```
 
 Los estados posibles son `ok`, `error`, `pendiente` (una fase anterior falló),
-`no_impl` y `fallo` (excepción de Python).
+`no_impl` y `fallo` (excepción de Python). Pasar los tokens o el anidamiento
+máximos es un `error` normal de su fase.
+
+Si no hay resultado, responde `{"error": "mensaje para el alumno"}` con uno de
+estos códigos: 400 (petición mal formada), 413 (código demasiado grande), 422 (el
+análisis pasó el tiempo, la memoria o el tamaño de respuesta), 429 (demasiadas
+peticiones) o 503 (sin cupo). Los dos últimos traen `Retry-After`.
 
 ## Inicio de sesión y nube (pendiente)
 
