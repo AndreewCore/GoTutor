@@ -19,7 +19,10 @@ PERMITIDOS = {"__future__", "copy", "dataclasses", "decimal", "fractions", "func
               "analizador", "servicio", "bitacora"}
 # `os` también lanza procesos: solo se admite para leer variables y rutas.
 ATRIBUTOS_DE_OS = {"environ", "path"}
-FUNCIONES_PROHIBIDAS = {"eval", "exec", "compile", "__import__", "breakpoint"}
+FUNCIONES_PROHIBIDAS = {"eval", "exec", "compile", "__import__", "breakpoint", "open"}
+
+# De Path: el analizador solo lee los resúmenes de paquetes.
+METODOS_PROHIBIDOS = {"open", "write_text", "write_bytes", "unlink", "touch", "mkdir", "rename"}
 
 
 def infracciones(codigo: str) -> list[str]:
@@ -36,6 +39,8 @@ def infracciones(codigo: str) -> list[str]:
         elif isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id == "os":
             if n.attr not in ATRIBUTOS_DE_OS:
                 malas.append(f"{n.lineno}: os.{n.attr}")
+        elif isinstance(n, ast.Attribute) and n.attr in METODOS_PROHIBIDOS:
+            malas.append(f"{n.lineno}: .{n.attr}")
         elif isinstance(n, ast.Name) and n.id in FUNCIONES_PROHIBIDAS:
             malas.append(f"{n.lineno}: {n.id}")
     return malas
@@ -50,7 +55,7 @@ class PruebasImports(unittest.TestCase):
 
     def test_la_revision_detecta_lo_prohibido(self):
         for codigo in ("import subprocess", "import socket as s", "from os import system", "import os\nos.system('x')",
-                       "import os as o", "eval('1')", "f = exec", "import importlib", "from http import client"):
+                       "import os as o", "eval('1')", "f = exec", "open('x', 'w')", "p.write_text('x')", "import importlib", "from http import client"):
             with self.subTest(codigo=codigo):
                 self.assertTrue(infracciones(codigo))
         self.assertEqual(infracciones("import re, os\nre.compile('x')\nos.path.join('a')\nfrom . import tipos"), [])

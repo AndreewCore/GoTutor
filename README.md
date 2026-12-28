@@ -315,11 +315,11 @@ que hay que evitar es que una entrada agote el servidor.
 
 - **Proceso desechable.** Cada análisis corre en un proceso hijo nuevo, sin las
   variables de entorno del servidor. En Linux tiene 5 s de CPU, 512 MB de memoria
-  y no puede crear procesos ni escribir archivos; el servidor lo termina a los
+  y no puede crear procesos ni escribir datos en archivos; el servidor lo termina a los
   10 s. En Windows solo se aplica ese último límite.
 - **Topes.** 100 000 caracteres, 20 000 tokens, 1000 niveles de anidamiento, 100
   errores mostrados por fase y 4 MB de respuesta.
-- **Turnos.** 4 análisis a la vez, 2 por IP, y 60 por minuto y por IP. Las cuentas
+- **Turnos.** 4 análisis a la vez, 2 por IP, con una cola corta, y 60 por minuto y por IP. Las cuentas
   se llevan en la memoria de cada proceso del servidor: con varias instancias hace
   falta además un límite global en la plataforma.
 - **Cabeceras.** Content-Security-Policy sin código en línea, entre otras. Las pone

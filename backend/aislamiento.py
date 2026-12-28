@@ -33,12 +33,16 @@ DEPENDENCIAS = Path(ply.__file__).resolve().parent.parent
 SEGUNDOS = 10  # tiempo de reloj; el de CPU lo limita el hijo
 SIMULTANEOS = 4  # con 512 MB por hijo, el máximo cabe en una instancia de 2 GB
 POR_CLIENTE = 2  # para que uno solo no ocupe todos los cupos
+# Los que esperan ocupan un hilo del servidor: sin tope, una ráfaga lo dejaría sin responder nada.
+MAX_EN_COLA = 8
+COLA_POR_CLIENTE = 4
 ESPERA_CUPO = 2  # segundos en cola antes de responder "ocupado"
 
 # Lo único que hereda el hijo: Windows y algunos servidores no arrancan Python sin esto.
 ENTORNO_PERMITIDO = ("SYSTEMROOT", "LD_LIBRARY_PATH")
 
 _en_curso: Counter[str] = Counter()  # análisis de cada cliente
+_en_cola: Counter[str] = Counter()  # los que esperan cupo
 _turno = threading.Condition()
 
 
@@ -50,6 +54,13 @@ class ServidorOcupado(Exception):
     """No hubo cupo para otro análisis."""
 
 
+def _restar(cuenta: Counter[str], cliente: str) -> None:
+    """Resta uno a `cliente` y borra su clave en cero, para no acumular una por cada IP que pasó."""
+    cuenta[cliente] -= 1
+    if not cuenta[cliente]:
+        del cuenta[cliente]
+
+
 @contextmanager
 def _cupo(cliente: str):
     """Reserva un cupo para `cliente` mientras dura el bloque, o lanza ServidorOcupado."""
@@ -58,17 +69,21 @@ def _cupo(cliente: str):
         return _en_curso.total() < SIMULTANEOS and _en_curso[cliente] < POR_CLIENTE
 
     with _turno:
-        if not _turno.wait_for(libre, timeout=ESPERA_CUPO):
-            raise ServidorOcupado
+        if not libre():
+            if _en_cola.total() >= MAX_EN_COLA or _en_cola[cliente] >= COLA_POR_CLIENTE:
+                raise ServidorOcupado
+            _en_cola[cliente] += 1
+            try:
+                if not _turno.wait_for(libre, timeout=ESPERA_CUPO):
+                    raise ServidorOcupado
+            finally:
+                _restar(_en_cola, cliente)
         _en_curso[cliente] += 1
     try:
         yield
     finally:
         with _turno:
-            _en_curso[cliente] -= 1
-            # Sin las claves en cero, para no acumular una por cada IP que pasó.
-            if not _en_curso[cliente]:
-                del _en_curso[cliente]
+            _restar(_en_curso, cliente)
             _turno.notify_all()
 
 

@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -185,7 +186,7 @@ class PruebasProceso(unittest.TestCase):
                     aislamiento.analizar("")
 
     @unittest.skipUnless(sys.platform == "linux" and os.geteuid() != 0, "root no tiene límite de procesos")
-    def test_no_puede_crear_procesos_ni_archivos(self):
+    def test_no_puede_crear_procesos_ni_escribir_datos(self):
         self.hijo("import json, os, tempfile\ntrabajador._limitar(False)\nnegado = []\n"
                   "try: os.fork()\nexcept OSError: negado.append('fork')\n"
                   "try:\n    with tempfile.TemporaryFile() as f: f.write(b'x')\n"
@@ -213,11 +214,32 @@ class PruebasProceso(unittest.TestCase):
                 pass
         self.assertEqual(dict(aislamiento._en_curso), {})
 
+    def test_la_cola_tiene_tope(self):
+        """Una ráfaga de un cliente se rechaza al momento: no deja sin hilos al servidor."""
+        def pedir(_):
+            """Pide un cupo y dice cuánto tardó en ser rechazado."""
+            inicio = time.monotonic()
+            with self.assertRaises(aislamiento.ServidorOcupado), aislamiento._cupo("a"):
+                pass
+            return time.monotonic() - inicio
+
+        with mock.patch.multiple(aislamiento, POR_CLIENTE=1, COLA_POR_CLIENTE=2, ESPERA_CUPO=0.5), \
+             aislamiento._cupo("a"), ThreadPoolExecutor(10) as hilos:
+            esperas = list(hilos.map(pedir, range(10)))
+        self.assertEqual(sum(t >= 0.5 for t in esperas), 2)
+        self.assertEqual(dict(aislamiento._en_cola), {})
+
     def test_un_analisis_interrumpido_devuelve_su_cupo(self):
         with mock.patch.object(aislamiento, "SEGUNDOS", 0), \
              self.assertRaises(aislamiento.AnalisisInterrumpido):
             aislamiento.analizar(VALIDO)
         self.assertEqual(dict(aislamiento._en_curso), {})
+
+    def test_logs_que_no_se_pueden_escribir(self):
+        """Un disco lleno no invalida el análisis."""
+        with mock.patch("bitacora.escribir", side_effect=OSError("lleno")), mock.patch("builtins.print"):
+            r = servicio.analizar(VALIDO, escribir_logs=True)
+        self.assertEqual((r["logs"], r["fases"]["sem"]["estado"]), ([], "ok"))
 
     def test_logs_solo_si_se_piden(self):
         """Con logs, el hijo los escribe con el usuario que resolvió el servidor."""

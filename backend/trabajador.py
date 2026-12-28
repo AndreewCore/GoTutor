@@ -17,7 +17,6 @@ except ImportError:  # Windows: allí solo queda el tiempo máximo del servidor.
 
 SEGUNDOS_CPU = 5
 MEMORIA = 512 * 1024 * 1024
-BYTES_LOG = 50 * 1024 * 1024
 MAX_RESPUESTA = 4_000_000  # bytes; Vercel corta las respuestas de más de 4,5 MB
 
 # Códigos de salida que aislamiento.py traduce a un mensaje.
@@ -34,9 +33,10 @@ def _limitar(escribir_logs: bool) -> None:
         "RLIMIT_AS": MEMORIA,
         "RLIMIT_CPU": SEGUNDOS_CPU,
         "RLIMIT_NPROC": 0,  # ni procesos ni hilos nuevos
-        "RLIMIT_FSIZE": BYTES_LOG if escribir_logs else 0,
         "RLIMIT_CORE": 0,  # un volcado dejaría el código del alumno en disco
     }
+    if not escribir_logs:
+        limites["RLIMIT_FSIZE"] = 0
     for nombre, valor in limites.items():
         cual = getattr(resource, nombre)
         duro = resource.getrlimit(cual)[1]

@@ -135,6 +135,6 @@ if __name__ == "__main__":
     app.config["LOGS"] = os.environ.get("GOTUTOR_LOGS", "1") == "1"
     puerto = int(os.environ.get("PORT", 8000))
     print(f"GoTutor en http://127.0.0.1:{puerto}")
-    # Más hilos que análisis simultáneos, para que /api/salud y el frontend respondan siempre.
-    serve(app, host="127.0.0.1", port=puerto, threads=aislamiento.SIMULTANEOS * 4,
+    # Más hilos que análisis en curso y en cola, para que /api/salud y el frontend respondan siempre.
+    serve(app, host="127.0.0.1", port=puerto, threads=aislamiento.SIMULTANEOS + aislamiento.MAX_EN_COLA + 4,
           max_request_body_size=MAX_CUERPO)

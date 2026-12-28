@@ -130,7 +130,10 @@ def analizar(codigo: str, archivo: str = "main.go", escribir_logs: bool = True) 
     if escribir_logs:
         # Solo aquí: usa `subprocess` y el disco, y sin logs el proceso hijo no debe ni cargarla.
         import bitacora
-        logs = bitacora.escribir(archivo, fases, tokens, ast, simbolos)
+        try:
+            logs = bitacora.escribir(archivo, fases, tokens, ast, simbolos)
+        except OSError as exc:  # disco lleno o sin permisos: el análisis sigue siendo válido
+            print(f"No se pudieron escribir los logs: {exc}", file=sys.stderr)
 
     return {
         "archivo": archivo,

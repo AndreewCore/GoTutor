@@ -17,6 +17,12 @@ class PruebasLimite(unittest.TestCase):
         self.assertEqual([self.limite.espera("a") for _ in range(3)], [0, 0, 0])
         self.assertAlmostEqual(self.limite.espera("a"), 20)
 
+    def test_limite_invalido(self):
+        """Un límite de 0 se nota al arrancar, no en cada petición."""
+        for valor in (0, -1):
+            with self.subTest(valor=valor), self.assertRaises(ValueError):
+                LimiteDeTasa(valor)
+
     def test_se_recarga_con_el_tiempo(self):
         for _ in range(3):
             self.limite.espera("a")

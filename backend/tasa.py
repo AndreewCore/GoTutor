@@ -18,6 +18,8 @@ class LimiteDeTasa:
 
     def __init__(self, por_minuto: int, reloj=time.monotonic):
         """`reloj` se puede cambiar en las pruebas."""
+        if por_minuto < 1:
+            raise ValueError("El límite de peticiones por minuto debe ser al menos 1.")
         self.por_minuto = por_minuto
         self._reloj = reloj
         self._cubos: dict[str, tuple[float, float]] = {}  # clave -> (fichas, última vez)
