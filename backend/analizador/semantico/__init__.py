@@ -66,5 +66,4 @@ def tipo_literal(lexema: str) -> str:
     """Tipo por defecto de un literal: "int", "float64", "string" o "bool" ("error" para runas e imaginarios)."""
     if lexema in ("true", "false"):
         return "bool"
-    tipo, _ = C.valor_literal(lexema)
-    return _NOMBRES.get(tipo, "error")
+    return _NOMBRES.get(C.tipo_de_literal(lexema), "error")

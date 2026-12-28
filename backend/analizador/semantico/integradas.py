@@ -27,6 +27,7 @@ def _error(az: N.Analizador, n: Nodo, nombre: str, mensaje: str, sugerencia: str
 
 def llamar(az: N.Analizador, n: Nodo, nombre: str, args: list[Nodo], pista: T.Tipo | None) -> E.Op:
     """Revisa la llamada a la integrada `nombre` y devuelve su resultado."""
+    n.es_panic = nombre == "panic"  # para las sentencias terminantes: un panic redeclarado no cuenta
     minimo, maximo = _ARGUMENTOS[nombre]
     puntos = bool(args) and args[-1].tipo == "Ellipsis"
     if puntos and nombre != "append":
@@ -89,7 +90,7 @@ def _medida(az, n, x: E.Op, nombre: str) -> E.Op:
         return _error(az, n, nombre, f"{nombre}(nil) no tiene sentido: nil no tiene tipo.",
                       "Pasa un slice, map, string o canal.")
     if x.modo == E.CONST and T.es_string(x.tipo) and nombre == "len":
-        return E.Op(E.CONST, T.INT, len(x.valor.encode("utf-8", "surrogatepass")), n)
+        return E.Op(E.CONST, T.INT, C.largo_string(x.valor), n)
 
     def admite(s):
         """El argumento tiene longitud (y capacidad, para cap)."""
@@ -113,10 +114,17 @@ def _medida(az, n, x: E.Op, nombre: str) -> E.Op:
 
 
 def _tiene_llamadas(n: Nodo | None) -> bool:
-    """len(a) de un arreglo es constante salvo que la expresión llame funciones o reciba de canales."""
-    if n is None:
+    """len(a) de un arreglo es constante salvo que la expresión llame funciones o reciba de canales.
+
+    `efecto` lo deja E._llamada: las conversiones y las integradas constantes no son llamadas.
+    """
+    # El cuerpo de un func(){...} no se ejecuta al evaluar la expresión.
+    if n is None or n.tipo == "FuncLit":
         return False
-    if n.tipo == "CallExpr" or (n.tipo == "UnaryExpr" and n.dato == "<-"):
+    efecto = getattr(n, "efecto", "llamada")
+    if n.tipo == "CallExpr" and efecto == "constante":
+        return False
+    if (n.tipo == "CallExpr" and efecto == "llamada") or (n.tipo == "UnaryExpr" and n.dato == "<-"):
         return True
     return any(_tiene_llamadas(h) for h in n.hijos)
 
@@ -162,8 +170,7 @@ def _append(az, n, args, puntos, pista) -> E.Op:
         if v.modo == E.INVALIDO or not E.exigir_valor(az, v, N.R_INTEG, nodo=n):
             return E.Op(E.VALOR, s.tipo, nodo=n)
         # append([]byte, string...) es un caso especial (también con un parámetro ~string | ~[]byte).
-        if T.todos_cumplen(v.tipo, _bytes_o_string) and isinstance(sub.elem.subyacente(), T.Basico) \
-                and sub.elem.subyacente().canon == "uint8":
+        if T.todos_cumplen(v.tipo, _bytes_o_string) and T.identicos(sub.elem, T.BYTE):
             return E.Op(E.VALOR, s.tipo, nodo=n)
         E.argumentos(az, n, firma, args, "append", [s, v], True)
         return E.Op(E.VALOR, s.tipo, nodo=n)
@@ -176,8 +183,7 @@ def _bytes_o_string(sub: T.Tipo) -> bool:
     """string o []byte (lo que append y copy aceptan para un []byte)."""
     if isinstance(sub, T.Basico):
         return sub.clase == "string"
-    return isinstance(sub, T.Slice) and isinstance(sub.elem.subyacente(), T.Basico) \
-        and sub.elem.subyacente().canon == "uint8"
+    return isinstance(sub, T.Slice) and T.identicos(sub.elem, T.BYTE)
 
 
 def _make(az, n, args) -> E.Op:
@@ -231,7 +237,8 @@ def _tamano(az, n, a: Nodo) -> int | None:
             return None
         return int(v)
     if op.desplazado and T.sin_tipo(op.tipo):
-        return -1  # make([]int, 1. << s): el desplazamiento sin tipo es un int
+        # make([]int, 1. << s): el desplazamiento sin tipo es un int
+        return -1 if E.pendientes_caben(az, op, T.INT, n) else None
     if not T.es_entero(op.tipo):
         reportar(az, N.R_INTEG, n, f"Los tamaños de make son enteros, y '{E.texto_expr(a)}' es de tipo "
                                    f"'{T.mostrar(op.tipo)}'.",
@@ -244,7 +251,9 @@ def _new(az, n, args) -> E.Op:
     """new(T) da *T; desde Go 1.26 también new(valor), que da un puntero a una copia."""
     op = E.evaluar(az, args[0])
     if op.modo == E.TIPO:
-        return E.Op(E.VALOR, T.Puntero(op.tipo), nodo=n) if not T.invalido(op.tipo) else E.invalido(n)
+        if T.invalido(E.instanciado(az, op.tipo, n)):
+            return E.invalido(n)
+        return E.Op(E.VALOR, T.Puntero(op.tipo), nodo=n)
     op = E.valor(az, args[0]) if op.modo in (E.PAQUETE, E.INTEGRADA) else op
     if op.modo == E.INVALIDO or not E.exigir_valor(az, op, N.R_INTEG, nodo=n):
         return E.invalido(n)
@@ -267,7 +276,7 @@ def _copy(az, n, ops) -> E.Op:
     if not isinstance(ds, T.Slice):
         return _error(az, n, "copy", f"El destino de copy tiene que ser un slice, y es de tipo '{T.mostrar(dst.tipo)}'.",
                       "Escribe copy(destino, origen) con dos slices.")
-    if T.es_string(src.tipo) and isinstance(ds.elem.subyacente(), T.Basico) and ds.elem.subyacente().canon == "uint8":
+    if T.es_string(src.tipo) and T.identicos(ds.elem, T.BYTE):
         return E.Op(E.VALOR, T.INT, nodo=n)
     if not isinstance(ss, T.Slice):
         return _error(az, n, "copy", f"El origen de copy tiene que ser un slice, y es de tipo '{T.mostrar(src.tipo)}'.",
@@ -348,7 +357,13 @@ def _complex(az, n, ops) -> E.Op:
         return _error(az, n, "complex", f"complex recibe dos flotantes del mismo tipo, y recibe '{T.mostrar(r.tipo)}' "
                                         f"y '{T.mostrar(i.tipo)}'.",
                       "Usa float32 con float32 o float64 con float64.")
-    return E.Op(E.VALOR, _COMPLEJOS.get(r.tipo.subyacente().canon, T.COMPLEX128), nodo=n)
+    if isinstance(r.tipo, T.ParamTipo):
+        return _error(az, n, "complex", "complex no admite un valor cuyo tipo es un parámetro de tipo.",
+                      "Convierte las partes a float64: complex(float64(x), 0).")
+    resultado = _COMPLEJOS.get(r.tipo.subyacente().canon, T.COMPLEX128)
+    if r.modo == E.CONST and i.modo == E.CONST:
+        return E.Op(E.CONST, resultado, C.Complejo(r.valor, i.valor), n)
+    return E.Op(E.VALOR, resultado, nodo=n)
 
 
 def _parte(az, n, ops, nombre) -> E.Op:
@@ -362,7 +377,14 @@ def _parte(az, n, ops, nombre) -> E.Op:
     if not T.es_clase(c.tipo, "complex"):
         return _error(az, n, nombre, f"{nombre} recibe un número complejo, y se le pasó '{T.mostrar(c.tipo)}'.",
                       "Pasa un complex64 o complex128.")
-    return E.Op(E.VALOR, _PARTES.get(c.tipo.subyacente().canon, T.FLOAT64), nodo=n)
+    if isinstance(c.tipo, T.ParamTipo):
+        return _error(az, n, nombre, f"{nombre} no admite un valor cuyo tipo es un parámetro de tipo.",
+                      f"Conviértelo a complex128: {nombre}(complex128(x)).")
+    parte = _PARTES.get(c.tipo.subyacente().canon, T.FLOAT64)
+    if c.modo == E.CONST:
+        v = C.complejo(c.valor)
+        return E.Op(E.CONST, parte, v.real if nombre == "real" else v.imag, n)
+    return E.Op(E.VALOR, parte, nodo=n)
 
 
 def _real(az, n, ops) -> E.Op:
@@ -387,14 +409,23 @@ def _extremo(az, n, ops, nombre) -> E.Op:
                                          f"con '{T.mostrar(b.tipo)}'.",
                           "Convierte los valores a un mismo tipo.")
         if a.modo == E.CONST and b.modo == E.CONST:
-            mejor = a.valor if C.comparar("<" if nombre == "min" else ">", a.valor, b.valor) or a.valor == b.valor \
-                else b.valor
+            try:
+                mejor = a.valor if C.comparar("<=" if nombre == "min" else ">=", a.valor, b.valor) else b.valor
+            except C.ErrorConstante as e:
+                return _error(az, n, nombre, f"{nombre} no puede comparar sus constantes: {e}.", "Usa valores más chicos.")
             actual = E.Op(E.CONST, a.tipo, mejor, n)
+        elif T.sin_tipo(a.tipo) and (a.desplazado or b.desplazado):
+            actual = E._desplazado(n, a.tipo, a, b)
         else:
             actual = E.Op(E.VALOR, a.tipo, nodo=n)
     if not T.ordenado(actual.tipo):
         return _error(az, n, nombre, f"{nombre} compara valores ordenados (números o strings), no '{T.mostrar(actual.tipo)}'.",
                       "Usa números o strings.")
+    if actual.modo != E.CONST and T.sin_tipo(actual.tipo):
+        # Como el compilador, el resultado no constante toma ya su tipo por defecto, no el del contexto.
+        if not E.desplazamiento_por_defecto(az, actual, n):
+            return E.invalido(n)
+        actual.tipo = T.por_defecto(actual.tipo)
     return E.Op(actual.modo, actual.tipo, actual.valor, n)
 
 

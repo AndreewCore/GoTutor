@@ -28,6 +28,10 @@ def cuerpo_declarado(az: N.Analizador, n: Nodo) -> None:
     if not isinstance(firma, T.Firma):
         firma = T.Firma([], [])
     if not any(h.tipo == "Block" for h in n.hijos):
+        # Sin cuerpo es una función escrita fuera de Go, que no puede ser genérica (spec §Function declarations).
+        if firma.tparams or (n.tipo == "FuncDecl" and n.dato in ("main", "init")):
+            reportar(az, N.R_LLAM, n, f"A la función '{n.dato}' le falta el cuerpo.",
+                     "Escribe el cuerpo entre llaves después de la firma.", texto=n.dato)
         return
     receptor = None
     if n.tipo == "MethodDecl":
@@ -39,8 +43,10 @@ def cuerpo_declarado(az: N.Analizador, n: Nodo) -> None:
             if obj.receptor_puntero:
                 tipo_r = T.Puntero(tipo_r)
         receptor = (r.dato, tipo_r, r)
+    az.dueno = obj  # las variables y funciones que menciona, para los ciclos de inicialización
     cuerpo_funcion(az, n, firma, n.dato, receptor=receptor,
                    tparams=list(getattr(obj, "tparams_receptor", [])) + list(getattr(n, "tparams_firma", [])))
+    az.dueno = None
 
 
 def cuerpo_funcion(az: N.Analizador, n: Nodo, firma: T.Firma, nombre: str, literal: bool = False,
@@ -74,8 +80,6 @@ def cuerpo_funcion(az: N.Analizador, n: Nodo, firma: T.Firma, nombre: str, liter
     az.saltos = []
     az.etiquetas = _recolectar_etiquetas(az, cuerpo)
     lista(az, cuerpo.hijos)
-    global _panic_integrada
-    _panic_integrada = getattr(N.buscar(az, "panic"), "clase", "") == "integrada"
     if firma.resultados and not termina(cuerpo.hijos):
         # Go lo señala en la llave que cierra la función, donde falta el return.
         cierre = Nodo("Block", "}", getattr(cuerpo, "linea_fin", n.linea))
@@ -376,6 +380,8 @@ def corta(az: N.Analizador, s: Nodo) -> None:
         vistos.add(d.dato)
     # Los valores se revisan antes de declarar: en `x := x + 1` la x de la derecha es la de afuera.
     tipos = _tipos_de_valores(az, s, destinos, valores)
+    for d in destinos:
+        N.olvidar_supuesto(az, d.dato)
     nuevas = [d for d in destinos if d.dato != "_" and d.dato not in az.ambito.objetos]
     if not nuevas:
         reportar(az, N.R_CORTA, s, "No hay variables nuevas a la izquierda de ':=': todas ya existen en este bloque.",
@@ -799,8 +805,7 @@ def _switch(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
     else:
         tag = E.valor(az, tag_nodo)
         if tag.modo != E.INVALIDO and E.exigir_valor(az, tag, N.R_CTRL, nodo=tag_nodo):
-            if not T.sin_tipo(tag.tipo) and not T.comparable(tag.tipo) and not T.admite_nil(tag.tipo) \
-                    and not T.contiene_param(tag.tipo):
+            if not T.sin_tipo(tag.tipo) and not T.comparable(tag.tipo) and not T.admite_nil(tag.tipo):
                 reportar(az, N.R_CTRL, tag_nodo, f"No se puede hacer switch sobre un valor de tipo '{tag.tipo}': "
                                                  "no se puede comparar con ==.",
                          "Haz el switch sobre un valor comparable (números, strings, punteros, structs comparables).")
@@ -810,8 +815,10 @@ def _switch(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
                     reportar(az, N.R_CTRL, tag_nodo, "No se puede hacer switch sobre nil.", "Usa una variable.")
                     tag = E.invalido(tag_nodo)
                 else:
-                    tag = E.Op(E.VALOR, T.por_defecto(tag.tipo), nodo=tag_nodo)
-
+                    tipo = T.por_defecto(tag.tipo)
+                    if tag.modo == E.CONST:
+                        E.asignar(az, tag, tipo, tag_nodo, "=", E.texto_expr(tag_nodo), valor_nodo=tag_nodo)
+                    tag = E.Op(E.VALOR, tipo, nodo=tag_nodo)
         else:
             tag = E.invalido(tag_nodo)
     _default_repetido(az, clausulas, "switch")
@@ -826,7 +833,7 @@ def _switch(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
                 _valor_case(az, v, tag, vistos)
         N.abrir(az, clausula.dato)
         ultima = i == len(clausulas) - 1
-        lista(az, cuerpo, fallthrough_final=not ultima)
+        lista(az, cuerpo, fallthrough_final=True)  # el del último case se reporta abajo
         reales = [c for c in cuerpo if c is not None and c.tipo != "Empty"]
         if ultima and reales and _es_fallthrough(reales[-1]):
             reportar(az, N.R_CTRL, reales[-1], "'fallthrough' no puede ir en el último case del switch.",
@@ -843,16 +850,23 @@ def _valor_case(az: N.Analizador, v: Nodo, tag: E.Op, vistos: dict) -> None:
         return
     if not E.exigir_valor(az, op, N.R_CTRL, nodo=v):
         return
-    if op.tipo is not T.SIN_TIPO_NIL and not T.comparable(tag.tipo) and not T.contiene_param(tag.tipo):
+    if op.tipo is not T.SIN_TIPO_NIL and not T.comparable(tag.tipo):
         reportar(az, N.R_CTRL, v, f"Un valor de tipo '{tag.tipo}' no es comparable: en el switch solo puede "
                                   "compararse con nil.",
                  "Haz el switch sobre un valor comparable con ==.")
         return
     if T.es_interfaz(tag.tipo) and not T.es_interfaz(op.tipo):
+        if not T.sin_tipo(op.tipo) and not T.comparable(op.tipo):
+            reportar(az, N.R_CTRL, v, f"No se puede comparar una interfaz con un valor de tipo '{op.tipo}': ese tipo "
+                                      "no se compara con ==.",
+                     "Usa un type switch (switch x.(type)) para distinguir tipos.")
+            return
         convertido = E.asignar(az, op, tag.tipo, v, "case", valor_nodo=v)
         if convertido is not None and op.modo == E.CONST and not isinstance(op.valor, bool):
             # En una interfaz el tipo dinámico cuenta: float32(10) y float64(10) son distintos.
-            clave = (str(T.por_defecto(op.tipo)), type(op.valor).__name__, op.valor)
+            dinamico = T.por_defecto(op.tipo)
+            nombre = dinamico.canon if isinstance(dinamico, T.Basico) else str(dinamico)  # byte y uint8 son el mismo
+            clave = (nombre, type(op.valor).__name__, op.valor)
             if clave in vistos:
                 reportar(az, N.R_CTRL, v, f"El valor {C.texto(op.valor)} aparece en dos case del switch "
                                           f"(el otro en la línea {vistos[clave]}).",
@@ -931,7 +945,14 @@ def _type_switch(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
 
 def _tipo_case(az: N.Analizador, t_nodo: Nodo, x: E.Op, vistos: dict) -> T.Tipo | None:
     """Un tipo en un case de un switch de tipos (o nil)."""
-    if t_nodo.tipo == "Ident" and t_nodo.dato == "nil" and getattr(N.buscar(az, "nil"), "clase", "") == "nil":
+    interno = t_nodo
+    while interno.tipo == "ParenExpr" and interno.hijos:
+        interno = interno.hijos[0]
+    if interno.tipo == "Ident" and interno.dato == "nil" and getattr(N.buscar(az, "nil"), "clase", "") == "nil":
+        if "nil" in vistos:
+            reportar(az, N.R_CTRL, t_nodo, "'nil' aparece en dos case del switch.",
+                     "Cada tipo, y también nil, puede aparecer en un solo case.", texto="nil")
+        vistos["nil"] = True
         return T.SIN_TIPO_NIL
     op = E.evaluar(az, t_nodo)
     if op.modo == E.INVALIDO:
@@ -940,7 +961,7 @@ def _tipo_case(az: N.Analizador, t_nodo: Nodo, x: E.Op, vistos: dict) -> T.Tipo 
         reportar(az, N.R_CTRL, t_nodo, f"'{E.texto_expr(t_nodo)}' no es un tipo: en un switch de tipos cada case es un tipo.",
                  "Escribe tipos: case int, case string, case nil.")
         return None
-    t = op.tipo
+    t = N.tipo_usable(az, E.instanciado(az, op.tipo, t_nodo), t_nodo)
     if x.modo != E.INVALIDO and not T.invalido(t):
         E.revisar_asercion(az, t_nodo, x, t, en_switch=True)
         if any(T.identicos(t, previo) for previo in vistos.get("tipos", [])):
@@ -996,6 +1017,7 @@ def _for(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
 def _range(az: N.Analizador, s: Nodo, clave: Nodo, valor_n: Nodo, coleccion: Nodo) -> None:
     """for k, v := range x: los tipos de k y v según lo que se recorre."""
     x = E.valor(az, coleccion)
+    sin_tipo = False
     variables = [v for v in (clave, valor_n) if v.tipo != "Empty"]
     tipos: list[T.Tipo] = [T.INVALIDO, T.INVALIDO]
     maximo = 2
@@ -1009,6 +1031,7 @@ def _range(az: N.Analizador, s: Nodo, clave: Nodo, valor_n: Nodo, coleccion: Nod
                      "Recorre un canal que pueda recibir.")
         else:
             tipos, maximo = resultado
+            sin_tipo = x.modo == E.CONST and x.tipo in (T.SIN_TIPO_INT, T.SIN_TIPO_RUNE)
     if len(variables) > maximo:
         reportar(az, N.R_CTRL, s, f"Este range da {maximo} valor(es) por vuelta, y se usan {len(variables)} variables.",
                  "Quita la variable que sobra.", texto="range")
@@ -1019,9 +1042,21 @@ def _range(az: N.Analizador, s: Nodo, clave: Nodo, valor_n: Nodo, coleccion: Nod
                 continue
             d = destino(az, v, s)
             if d is not None and d.modo != E.INVALIDO and not T.invalido(t):
-                E.asignar(az, E.Op(E.VALOR, t, nodo=v), d.tipo, s, "=", E.texto_expr(v))
+                # `for i = range 3`: la constante sin tipo toma el tipo de la variable (spec §For range).
+                contextual = v is clave and T.sin_tipo(x.tipo) and T.es_entero(d.tipo) \
+                    and x.tipo is not T.SIN_TIPO_STRING
+                op = E.Op(x.modo, x.tipo, x.valor, coleccion) if contextual else E.Op(E.VALOR, t, nodo=v)
+                E.asignar(az, op, d.tipo, s, "=", E.texto_expr(v))
+                sin_tipo = sin_tipo and not contextual
+    if sin_tipo:
+        # Sin una variable entera que le dé tipo, la constante toma el suyo por defecto y tiene que caber.
+        E.asignar(az, x, T.por_defecto(x.tipo), s, "=", E.texto_expr(coleccion), valor_nodo=coleccion)
+    if s.dato == "range =":
         return
     nombres = [v.dato for v in (clave, valor_n) if v.tipo == "Ident" and v.dato != "_"]
+    if variables and all(v.tipo == "Ident" for v in variables) and not nombres:
+        reportar(az, N.R_CORTA, s, "No hay variables nuevas a la izquierda de ':='.",
+                 "Si no necesitas ninguna, escribe for range x.", texto="range")
     if len(nombres) != len(set(nombres)):
         reportar(az, N.R_CORTA, s, "La misma variable aparece dos veces en el range.", "Usa nombres distintos.",
                  texto="range")
@@ -1036,8 +1071,7 @@ def tipos_range(x: E.Op):
     if T.sin_tipo(t) and t is not T.SIN_TIPO_STRING:
         if t is T.SIN_TIPO_RUNE:
             return [T.RUNE, T.INVALIDO], 1
-        if t is T.SIN_TIPO_INT or (x.modo == E.CONST and t is T.SIN_TIPO_FLOAT
-                                                       and getattr(x.valor, "denominator", 0) == 1):
+        if t is T.SIN_TIPO_INT:
             return [T.INT, T.INVALIDO], 1
         return None
     sub = T.nucleo(t)
@@ -1063,8 +1097,8 @@ def tipos_range(x: E.Op):
         return [sub.elem, T.INVALIDO], 1
     if isinstance(sub, T.Firma) and len(sub.params) == 1 and not sub.resultados:
         yield_ = sub.params[0].tipo.subyacente()
-        if isinstance(yield_, T.Firma) and len(yield_.resultados) == 1 and T.es_bool(yield_.resultados[0].tipo) \
-                and len(yield_.params) <= 2:
+        if isinstance(yield_, T.Firma) and len(yield_.resultados) == 1 and len(yield_.params) <= 2 \
+                and T.identicos(yield_.resultados[0].tipo, T.BOOL) and not yield_.variadica:
             ps = [p.tipo for p in yield_.params] + [T.INVALIDO, T.INVALIDO]
             return ps[:2], len(yield_.params)
     return None
@@ -1073,9 +1107,6 @@ def tipos_range(x: E.Op):
 # ---------------------------------------------------------------------------
 # Sentencias terminantes (spec §Terminating statements)
 # ---------------------------------------------------------------------------
-
-_panic_integrada = True
-
 
 def termina(sentencias: list[Nodo]) -> bool:
     """True si la lista termina en una sentencia terminante (ignorando las vacías del final)."""
@@ -1090,8 +1121,10 @@ def _terminante(s: Nodo, etiqueta: str | None) -> bool:
         return True
     if t == "BranchStmt" and s.dato == "goto":
         return True
-    if t == "CallExpr" and s.dato == "panic":
-        return _panic_integrada  # una variable llamada panic no termina la función
+    while s.tipo == "ParenExpr" and s.hijos:
+        s = s.hijos[0]
+    if s.tipo == "CallExpr":
+        return getattr(s, "es_panic", False)  # lo marca integradas.llamar
     if t == "Block":
         return termina(s.hijos)
     if t == "LabeledStmt":

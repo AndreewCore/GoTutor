@@ -77,6 +77,8 @@ class Objeto:
         self.receptor_puntero = False
         self.tparams_receptor: list[T.ParamTipo] = []
         self.exportado = nombre[:1].isupper()
+        self.supuesto = False  # se declaró solo para no repetir "no ha sido declarado"
+        self.referencias: list[Objeto] = []
 
     def usar(self) -> None:
         """Cuenta un uso (lo que lee la tabla de símbolos y la regla de sin usar)."""
@@ -131,10 +133,21 @@ class Analizador:
         # Tipos declarados, para buscar los que se contienen a sí mismos.
         self.tipos_declarados: list[tuple[Nombrado, Nodo]] = []
         self.importa_con_punto = False
+        # Un `import . "fmt"` y los nombres que trajo, para saber si se usó alguno.
+        self.importados_con_punto: list[tuple[Nodo, list[Objeto]]] = []
         self.iota: int | None = None
+        # Bytes que aún pueden ocupar los strings constantes (ver E._reservar_texto).
+        self.memoria_textos = 64 * 1024 * 1024
         # Pila de for/switch/select abiertos para break y continue: (clase, etiqueta).
         self.saltos: list[tuple[str, str | None]] = []
         self.etiquetas: dict[str, Objeto] | None = None
+        # Revisiones que necesitan todos los tipos ya resueltos (ver `luego`).
+        self.diferidas: list = []
+        # Variable o función que se está revisando: sus referencias a otras se guardan en
+        # `referencias` para buscar ciclos de inicialización.
+        self.dueno: Objeto | None = None
+        # Declaraciones de nivel superior que se están resolviendo, de afuera hacia adentro.
+        self.resolviendo: list[Objeto] = []
         # Errores ya reportados (regla, línea, mensaje) para no repetirlos.
         self._vistos: set = set()
 
@@ -202,6 +215,7 @@ def declarar(az: Analizador, obj: Objeto, nodo: Nodo | None = None, categoria: s
     if obj.nombre == "_":
         return obj
     ambito = az.ambito
+    olvidar_supuesto(az, obj.nombre)
     previo = ambito.objetos.get(obj.nombre)
     if previo is not None and nodo is not None:
         donde = f" en la línea {previo.linea}" if previo.linea else ""
@@ -220,6 +234,13 @@ def declarar(az: Analizador, obj: Objeto, nodo: Nodo | None = None, categoria: s
     if revisar_uso and nodo is not None:
         az.por_usar.append((obj, nodo))
     return obj
+
+
+def olvidar_supuesto(az: Analizador, nombre: str) -> None:
+    """Quita un nombre que solo se supuso al usarlo antes de su declaración, para declararlo de verdad."""
+    previo = az.ambito.objetos.get(nombre)
+    if previo is not None and previo.supuesto:
+        del az.ambito.objetos[nombre]
 
 
 def texto_simbolo(obj: Objeto) -> str:
@@ -269,12 +290,32 @@ def identificador(az: Analizador, nombre: str, nodo: Nodo, usar: bool = True) ->
             az.simbolos.append(Simbolo(nombre=nombre, tipo="error", categoria="Sin declarar",
                                        ambito=az.ambito.ruta, linea=nodo.linea, error=True))
             # Se declara para no repetir el error en cada uso.
-            az.ambito.objetos.setdefault(nombre, Objeto(nombre, "var", T.INVALIDO, nodo.linea))
+            supuesto = Objeto(nombre, "var", T.INVALIDO, nodo.linea)
+            supuesto.supuesto = True
+            az.ambito.objetos.setdefault(nombre, supuesto)
         return None
+    referir(az, obj)
     resolver_objeto(az, obj, nodo)
     if usar:
         obj.usar()
     return obj
+
+
+def referir(az: Analizador, obj: Objeto | None) -> None:
+    """Anota que la declaración en curso menciona a `obj` (spec §Package initialization)."""
+    if az.dueno is not None and obj is not None and obj.clase in ("var", "func") \
+            and (obj.es_global or obj.clase == "func") and obj not in az.dueno.referencias:
+        az.dueno.referencias.append(obj)
+
+
+def luego(az: Analizador, revision) -> None:
+    """Deja `revision()` para cuando todos los tipos estén resueltos.
+
+    `type T map[T]int` o `[M Mapa[K], K comparable]` se leen antes de conocer
+    el tipo o la restricción que hay que revisar.
+    """
+    if not az.silencioso:
+        az.diferidas.append(revision)
 
 
 def resolver_objeto(az: Analizador, obj: Objeto, nodo: Nodo | None = None) -> None:
@@ -282,12 +323,15 @@ def resolver_objeto(az: Analizador, obj: Objeto, nodo: Nodo | None = None) -> No
     if obj.estado == "pendiente":
         obj.estado = "resolviendo"
         # Se resuelve en el ámbito global, sin la función ni los saltos de quien la pidió.
-        guardado = (az.ambito, az.funcion, az.iota, az.saltos, az.etiquetas)
+        guardado = (az.ambito, az.funcion, az.iota, az.saltos, az.etiquetas, az.dueno)
         az.ambito, az.funcion, az.iota, az.saltos, az.etiquetas = az.global_, None, None, [], None
+        az.dueno = obj if obj.clase == "var" else None
+        az.resolviendo.append(obj)
         try:
             obj.resolver()
         finally:
-            az.ambito, az.funcion, az.iota, az.saltos, az.etiquetas = guardado
+            az.resolviendo.pop()
+            az.ambito, az.funcion, az.iota, az.saltos, az.etiquetas, az.dueno = guardado
         obj.estado = "listo"
         actualizar_simbolo(obj)
     elif obj.estado == "resolviendo" and obj.clase in ("const", "var"):
@@ -314,17 +358,16 @@ def tipo_de(az: Analizador, n: Nodo, restriccion: bool = False) -> T.Tipo:
         return T.INVALIDO
     if n.tipo == "MapType":
         clave, valor = tipo_de(az, n.hijos[0]), tipo_de(az, n.hijos[1])
-        if not T.invalido(clave) and not T.contiene_param(clave) and not T.comparable(clave):
-            reportar(az, R_TIPOS, n, f"La clave de un map tiene que ser comparable con ==, y '{clave}' no lo es.",
-                     "Usa como clave un tipo básico, un puntero, un struct o un arreglo de comparables; "
-                     "no un slice, un map ni una función.", texto="map")
         if T.invalido(clave) or T.invalido(valor):
             return T.INVALIDO
+        luego(az, lambda: _revisar_clave(az, n, clave))
+        _elemento_usable(az, clave, n)
+        _elemento_usable(az, valor, n)
         return T.Map(clave, valor)
     if n.tipo != "Type":
         op = E.evaluar(az, n)
         if op.modo == E.TIPO:
-            return op.tipo
+            return E.instanciado(az, op.tipo, n)
         if op.modo != E.INVALIDO:
             reportar(az, R_ID, n, f"'{E.texto_expr(n)}' no es un tipo.", "Escribe un tipo: int, []string, Persona...")
         return T.INVALIDO
@@ -336,20 +379,20 @@ def tipo_de(az: Analizador, n: Nodo, restriccion: bool = False) -> T.Tipo:
         return instanciar_tipo(az, n, base, [tipo_de(az, h) for h in n.hijos])
     # Un tipo compuesto de uno inválido también es inválido: así no se arrastran errores (*inválido).
     if clase == "slice":
-        elem = tipo_de(az, n.elemento)
+        elem = _elemento_usable(az, tipo_de(az, n.elemento), n)
         return T.Slice(elem) if not T.invalido(elem) else T.INVALIDO
     if clase == "arreglo":
-        largo, elem = largo_arreglo(az, n.largo), tipo_de(az, n.hijos[0])
+        largo, elem = largo_arreglo(az, n.largo), _elemento_usable(az, tipo_de(az, n.hijos[0]), n)
         return T.Arreglo(largo, elem) if not T.invalido(elem) else T.INVALIDO
     if clase == "puntero":
-        base = tipo_de(az, n.hijos[0])
+        base = _elemento_usable(az, tipo_de(az, n.hijos[0]), n)
         return T.Puntero(base) if not T.invalido(base) else T.INVALIDO
     if clase == "func":
         return firma_de(az, n.firma, n)
     if clase == "chan":
         direccion = (T.Canal.ENVIO if n.dato.startswith("chan<-") else
                      T.Canal.RECEPCION if n.dato.startswith("<-") else T.Canal.AMBOS)
-        elem = tipo_de(az, n.hijos[0])
+        elem = _elemento_usable(az, tipo_de(az, n.hijos[0]), n)
         return T.Canal(elem, direccion) if not T.invalido(elem) else T.INVALIDO
     if clase == "struct":
         return struct_de(az, n.hijos, n)
@@ -367,6 +410,25 @@ def tipo_de(az: Analizador, n: Nodo, restriccion: bool = False) -> T.Tipo:
     if clase == "variadico":
         return T.Slice(tipo_de(az, n.hijos[0]))
     return T.INVALIDO
+
+
+def _revisar_clave(az: Analizador, n: Nodo, clave: T.Tipo) -> None:
+    """La clave de un map es comparable; un parámetro de tipo lo es si lo dice su restricción (spec §Map types)."""
+    if T.invalido(clave.subyacente()) or T.comparable(clave):
+        return
+    sugerencia = ("Usa como clave un tipo básico, un puntero, un struct o un arreglo de comparables; "
+                  "no un slice, un map ni una función.")
+    if isinstance(clave, T.ParamTipo):
+        sugerencia = f"Restringe el parámetro de tipo: [{clave} comparable]."
+    reportar(az, R_TIPOS, n, f"La clave de un map tiene que ser comparable con ==, y '{clave}' no lo es.",
+             sugerencia, texto="map")
+
+
+def _elemento_usable(az: Analizador, t: T.Tipo, n: Nodo) -> T.Tipo:
+    """Revisa, con los tipos ya resueltos, que `t` no sea una interfaz que solo sirve de restricción."""
+    if not T.invalido(t):
+        luego(az, lambda: tipo_usable(az, t, n))
+    return t
 
 
 def _tipo_nombrado(az: Analizador, n: Nodo, texto: str, generico: bool = False) -> T.Tipo:
@@ -392,7 +454,13 @@ def _tipo_nombrado(az: Analizador, n: Nodo, texto: str, generico: bool = False) 
         return T.INVALIDO
     tipo = obj.tipo
     if tipo is None:
-        return T.INVALIDO  # un alias que se está resolviendo (ciclo entre alias)
+        # Un alias que se nombra a sí mismo mientras se resuelve (spec §Alias declarations).
+        # Si en medio hay un tipo definido (type a = func(c); type c struct{ a }) el ciclo es válido.
+        desde = az.resolviendo.index(obj) if obj in az.resolviendo else 0
+        if all(isinstance(o.nodo, Nodo) and o.nodo.tipo == "TypeAlias" for o in az.resolviendo[desde:]):
+            reportar(az, R_TIPOS, obj.nodo or n, f"El alias '{texto}' se define a partir de sí mismo.",
+                     f"Declara un tipo nuevo, sin '=': type {texto} ...", texto=texto)
+        return T.INVALIDO
     alias_tparams = getattr(obj, "alias_tparams", None)
     if alias_tparams:
         if not generico:
@@ -417,7 +485,7 @@ def instanciar_tipo(az: Analizador, n: Nodo, base: T.Tipo, targs: list[T.Tipo]) 
             reportar(az, R_GEN, n, f"'{base.nombre}' espera {len(base.tparams)} argumento(s) de tipo y recibió {len(targs)}.",
                      "Escribe un tipo por cada parámetro.")
             return T.INVALIDO
-        genericos.revisar_restricciones(az, n, base.tparams, targs, base.nombre)
+        luego(az, lambda: genericos.revisar_restricciones(az, n, base.tparams, targs, base.nombre))
         return T.sustituir(base.tipo, dict(zip(base.tparams, targs)))
     if not isinstance(base, T.Nombrado) or not base.tparams:
         reportar(az, R_GEN, n, f"'{base}' no es un tipo genérico: no lleva argumentos entre corchetes.",
@@ -427,7 +495,7 @@ def instanciar_tipo(az: Analizador, n: Nodo, base: T.Tipo, targs: list[T.Tipo]) 
         reportar(az, R_GEN, n, f"'{base}' espera {len(base.tparams)} argumento(s) de tipo y recibió {len(targs)}.",
                  f"Escribe un tipo por cada parámetro: {base.nombre}[{', '.join(p.nombre for p in base.tparams)}].")
         return T.INVALIDO
-    genericos.revisar_restricciones(az, n, base.tparams, targs, str(base))
+    luego(az, lambda: genericos.revisar_restricciones(az, n, base.tparams, targs, str(base)))
     return T.instanciar(base, targs)
 
 
@@ -491,16 +559,16 @@ def firma_de(az: Analizador, hijos: list[Nodo], nodo: Nodo, tparams: list[T.Para
         t_nodo = p.hijos[0]
         if getattr(t_nodo, "variadico", False):
             variadica = True
-        tipo = tipo_de(az, t_nodo)
+        tipo = _elemento_usable(az, tipo_de(az, t_nodo), p)
         _nombre_repetido(az, p, vistos)
         lista_params.append(T.Var(p.dato, tipo))
     if res_nodo is not None:
         for r in res_nodo.hijos:
             if r.tipo == "Param":
                 _nombre_repetido(az, r, vistos)
-                resultados.append(T.Var(r.dato, tipo_de(az, r.hijos[0])))
+                resultados.append(T.Var(r.dato, _elemento_usable(az, tipo_de(az, r.hijos[0]), r)))
             else:
-                resultados.append(T.Var("", tipo_de(az, r)))
+                resultados.append(T.Var("", _elemento_usable(az, tipo_de(az, r), r)))
     return T.Firma(lista_params, resultados, variadica, tparams)
 
 
@@ -521,13 +589,15 @@ def struct_de(az: Analizador, campos: list[Nodo], nodo: Nodo) -> T.Struct:
         if c.tipo != "Field":
             continue
         t_nodo = c.hijos[0]
-        tipo = tipo_de(az, t_nodo)
+        tipo = _elemento_usable(az, tipo_de(az, t_nodo), c)
         embebido = _es_embebido(c, t_nodo)
         if embebido:
             base = tipo.base if isinstance(tipo, T.Puntero) else tipo
             if isinstance(tipo, T.Puntero) and (isinstance(base.subyacente(), (T.Puntero, T.Interfaz))):
                 reportar(az, R_TIPOS, c, f"Un campo embebido no puede ser un puntero a '{base}'.",
                          "Embebe el tipo directamente o como puntero a un struct.", texto=c.dato)
+            if not isinstance(tipo, T.Puntero):
+                luego(az, lambda c=c, tipo=tipo: _embebido_puntero(az, c, tipo))
             if isinstance(base, T.ParamTipo):
                 reportar(az, R_TIPOS, c, f"Un campo embebido no puede ser un parámetro de tipo ('{base}').",
                          "Dale un nombre al campo: valor T.", texto=c.dato)
@@ -539,6 +609,13 @@ def struct_de(az: Analizador, campos: list[Nodo], nodo: Nodo) -> T.Struct:
         tag = next((h.dato for h in c.hijos if h.tipo == "Tag"), "")
         lista.append(T.Campo(c.dato, tipo, embebido, c.linea, C.valor_literal(tag)[1] if tag else ""))
     return T.Struct(lista)
+
+
+def _embebido_puntero(az: Analizador, campo: Nodo, tipo: T.Tipo) -> None:
+    """`type P *int; struct{ P }`: el tipo de un campo embebido no puede ser un puntero con nombre."""
+    if isinstance(tipo.subyacente(), T.Puntero):
+        reportar(az, R_TIPOS, campo, f"Un campo embebido no puede ser de tipo '{tipo}', que es un puntero.",
+                 "Dale un nombre al campo o embebe el tipo al que apunta.", texto=campo.dato)
 
 
 def _es_embebido(campo: Nodo, t_nodo: Nodo) -> bool:
@@ -559,15 +636,58 @@ def interfaz_de(az: Analizador, n: Nodo) -> T.Interfaz:
             metodos[nombre] = firma_de(az, e.hijos, e)
         elif getattr(e, "clase", "nombre") in ("union", "tilde"):
             uniones.append(terminos_de(az, e))
+            luego(az, lambda e=e, u=uniones[-1]: _revisar_union(az, e, u))
         else:
             t = tipo_de(az, e)
+            if isinstance(t, T.ParamTipo):
+                _revisar_union(az, e, [T.Termino(False, t)])
+                continue
             sub = t.subyacente() if not T.invalido(t) else T.INVALIDO
             # Un tipo que todavía se está resolviendo (subyacente inválido) se trata como interfaz embebida.
             if sub is not T.INVALIDO and not isinstance(sub, T.Interfaz):
                 uniones.append([T.Termino(False, t)])
             else:
                 embebidos.append(t)
-    return T.Interfaz(metodos, embebidos, uniones)
+    interfaz = T.Interfaz(metodos, embebidos, uniones)
+    luego(az, lambda: _metodos_en_conflicto(az, n, interfaz))
+    return interfaz
+
+
+def _metodos_en_conflicto(az: Analizador, n: Nodo, interfaz: T.Interfaz) -> None:
+    """Un método que llega por dos interfaces embebidas tiene la misma firma en todas (spec §Embedded interfaces)."""
+    vistos = dict(interfaz.metodos)
+    for e in interfaz.embebidos:
+        sub = e.subyacente()
+        for nombre, firma in (sub.metodos_todos() if isinstance(sub, T.Interfaz) else {}).items():
+            if nombre in vistos and not T.identicos(vistos[nombre], firma):
+                reportar(az, R_TIPOS, n, f"El método '{nombre}' llega dos veces a la interfaz con firmas distintas: "
+                                         f"{vistos[nombre]} y {firma}.", "Cambia el nombre de uno de los métodos.",
+                         texto=str(e))
+            vistos.setdefault(nombre, firma)
+
+
+def _revisar_union(az: Analizador, n: Nodo, terminos: list[T.Termino]) -> None:
+    """Términos que admite una unión (spec §General interfaces): ni parámetros de tipo, ni interfaces con
+    métodos o `comparable`, ni tipos que se solapan (int | ~int)."""
+    for i, t in enumerate(terminos):
+        if isinstance(t.tipo, T.ParamTipo):
+            reportar(az, R_GEN, n, f"El parámetro de tipo '{t.tipo}' no puede ser un término de una restricción.",
+                     "Usa un tipo concreto o una interfaz.", texto=str(t.tipo))
+            continue
+        sub = t.tipo.subyacente()
+        if isinstance(sub, T.Interfaz):
+            if t.tilde:
+                reportar(az, R_GEN, n, f"'~{t.tipo}' no es válido: '~' no se aplica a una interfaz.", "Quita el '~'.")
+            elif len(terminos) > 1 and (sub.metodos_todos() or sub.comparable()):
+                reportar(az, R_GEN, n, f"'{t.tipo}' no puede ir en una unión: tiene métodos o es comparable.",
+                         "Pon la interfaz en su propia línea dentro de interface{ ... }.")
+            continue
+        for previo in terminos[:i]:
+            if not isinstance(previo.tipo.subyacente(), T.Interfaz) and (
+                    T._en_termino(t.tipo, previo) or T._en_termino(previo.tipo, t)):
+                reportar(az, R_GEN, n, f"Los términos '{previo}' y '{t}' de la unión se solapan.",
+                         "Deja solo el más general.")
+                break
 
 
 def terminos_de(az: Analizador, n: Nodo) -> list[T.Termino]:
@@ -592,8 +712,13 @@ def restriccion_de(az: Analizador, n: Nodo) -> T.Tipo:
     if getattr(n, "clase", "nombre") in ("union", "tilde"):
         i = T.Interfaz(uniones=[terminos_de(az, n)])
         i.implicita = True
+        luego(az, lambda: _revisar_union(az, n, i.uniones[0]))
         return i
     t = tipo_de(az, n, restriccion=True)
+    if isinstance(t, T.ParamTipo):
+        reportar(az, R_GEN, n, f"El parámetro de tipo '{t}' no puede usarse como restricción.",
+                 "Una restricción es una interfaz o una unión de tipos.", texto=str(t))
+        return T.Interfaz()
     if T.invalido(t) or isinstance(t.subyacente(), T.Interfaz):
         return t
     # `[T int]` es interface{ int }.

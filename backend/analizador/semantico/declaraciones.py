@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from ..modelos import Nodo, Simbolo
 from . import expresiones as E
 from . import nucleo as N
@@ -29,12 +31,52 @@ def programa(az: N.Analizador, ast: Nodo) -> None:
         N.resolver_objeto(az, obj)
     for obj, n in az.tipos_declarados:
         _revisar_tipo_declarado(az, obj, n)
+    _revisar_diferidas(az)
     for h in ast.hijos:
         if h.tipo in ("FuncDecl", "MethodDecl"):
             S.cuerpo_declarado(az, h)
+    _revisar_diferidas(az)
     if not az.silencioso:
+        if paquete == "_":
+            reportar(az, N.R_VACIO, next(h for h in ast.hijos if h.tipo == "PackageClause"),
+                     "El nombre del paquete no puede ser '_'.", "Usa un nombre: package main.", texto="_")
+        _ciclos_de_inicializacion(az, pendientes)
         _revisar_main_e_init(az, ast, paquete)
         sin_usar(az)
+
+
+def _revisar_diferidas(az: N.Analizador) -> None:
+    """Corre lo que esperaba a que los tipos estuvieran resueltos (N.luego)."""
+    while az.diferidas:
+        pendientes, az.diferidas = az.diferidas, []
+        for revision in pendientes:
+            revision()
+
+
+def _ciclos_de_inicializacion(az: N.Analizador, objetos: list[Objeto]) -> None:
+    """Una variable global que depende de sí misma a través de funciones (spec §Package initialization).
+
+    `var x = f()` con `func f() int { return x }`. Los ciclos solo entre
+    variables ya se reportaron al resolverlas.
+    """
+    reportados: set[int] = set()
+    for obj in objetos:
+        if obj.clase != "var" or T.invalido(obj.tipo) or id(obj) in reportados:
+            continue
+        # Recorrido con el camino, para nombrar la función por la que vuelve.
+        pila, vistos = [(o, [o]) for o in reversed(obj.referencias)], set()
+        while pila:
+            actual, camino = pila.pop()
+            if actual is obj:
+                reportados.update(id(o) for o in camino)
+                pasos = " → ".join([obj.nombre, *(o.nombre for o in camino)])
+                reportar(az, N.R_INIC, obj.nodo, f"Ciclo de inicialización: el valor de '{obj.nombre}' depende de sí "
+                                                 f"mismo ({pasos}).",
+                         "Rompe el ciclo: asigna la variable dentro de init() o de main().", texto=obj.nombre)
+                break
+            if id(actual) not in vistos:
+                vistos.add(id(actual))
+                pila += [(o, camino + [o]) for o in reversed(actual.referencias)]
 
 
 def importar(az: N.Analizador, n: Nodo) -> None:
@@ -51,9 +93,21 @@ def importar(az: N.Analizador, n: Nodo) -> None:
         if paquete is None:
             az.importa_con_punto = True
             return
+        # Copias propias de este análisis: el resumen del paquete se comparte y aquí se cuentan los usos.
+        copias = []
+        for obj in paquete.ambito.objetos.values():
+            if obj.exportado and obj.nombre in az.global_.objetos:
+                reportar(az, N.R_REDECL, n, f"'{obj.nombre}' de '{ruta}' choca con otro import: ese nombre ya está "
+                                            "declarado.",
+                         "Importa uno de los dos paquetes sin el punto.", texto=ruta)
+                break  # con un nombre basta: dos paquetes parecidos comparten decenas
         for obj in paquete.ambito.objetos.values():
             if obj.exportado and obj.nombre not in az.global_.objetos:
-                az.global_.objetos[obj.nombre] = obj
+                propio = copy.copy(obj)
+                propio.simbolo = Simbolo(nombre=obj.nombre, tipo="", categoria="", ambito="", linea=n.linea)
+                az.global_.objetos[obj.nombre] = propio
+                copias.append(propio)
+        az.importados_con_punto.append((n, copias))
         return
     obj = Objeto(nombre, "paquete", None, n.linea, n)
     obj.paquete = paquete
@@ -123,6 +177,7 @@ def _registrar_valor(az: N.Analizador, n: Nodo) -> list[Objeto]:
             _resolver_var(az, n, nombres, objetos)
         for o in objetos:
             o.estado = "listo"
+            o.referencias = az.dueno.referencias if az.dueno is not None else []
             N.actualizar_simbolo(o)
     for o in objetos:
         _pendiente(o, resolver)
@@ -318,6 +373,10 @@ def _registrar_tipo(az: N.Analizador, n: Nodo) -> Objeto:
                 obj.alias_tparams = N.declarar_tparams(az, tparams_nodos)
                 obj.tipo = N.tipo_de(az, resto[0])
                 N.cerrar(az)
+                if obj.tipo in obj.alias_tparams:
+                    reportar(az, N.R_TIPOS, n, f"El alias '{n.dato}' no puede ser su propio parámetro de tipo ('{obj.tipo}').",
+                             "Usa un tipo que contenga al parámetro: type A[P any] = []P.", texto=n.dato)
+                    obj.tipo = T.INVALIDO
             else:
                 obj.tipo = N.tipo_de(az, resto[0])
             if obj.tipo is None:
@@ -328,12 +387,12 @@ def _registrar_tipo(az: N.Analizador, n: Nodo) -> Objeto:
     nombrado = T.Nombrado(n.dato, az.paquete)
     obj = Objeto(n.dato, "tipo", nombrado, n.linea, n)
     _revisar_nombre_reservado(az, n.dato, n)
-    ambito_decl = az.ambito
+    ambito_decl, iota_decl = az.ambito, az.iota  # un tipo local de una función en un const ve su iota
 
     def resolver():
         """Resuelve los parámetros de tipo y el tipo que define."""
         anterior = az.ambito
-        az.ambito = ambito_decl
+        az.ambito, az.iota = ambito_decl, iota_decl
         N.abrir(az, n.dato)
         nombrado.tparams = N.declarar_tparams(az, tparams_nodos, lambda ps: setattr(nombrado, "tparams", ps)) \
             if tparams_nodos else []
@@ -359,7 +418,7 @@ def _revisar_tipo_declarado(az: N.Analizador, obj: Objeto, n: Nodo) -> None:
     t = obj.tipo
     if not isinstance(t, T.Nombrado):
         return
-    if _contiene(t, t, set()):
+    if _contiene(t._sub, t, 0):
         reportar(az, N.R_TIPOS, n, f"El tipo '{t.nombre}' se contiene a sí mismo: ocuparía memoria infinita.",
                  f"Usa un puntero para la referencia recursiva: *{t.nombre}, o un slice []{t.nombre}.",
                  texto=t.nombre)
@@ -374,20 +433,29 @@ def _revisar_tipo_declarado(az: N.Analizador, obj: Objeto, n: Nodo) -> None:
                          "Cambia el nombre del método o del campo.", texto=nombre)
 
 
-def _contiene(t: T.Tipo, buscado: T.Nombrado, vistos: set) -> bool:
-    """True si `t` contiene a `buscado` por valor (en un campo o como elemento de un arreglo)."""
+def _contiene(t: T.Tipo | None, buscado: T.Nombrado, profundidad: int, vistos: tuple = ()) -> bool:
+    """True si `t` contiene a `buscado` por valor: en un campo, como elemento de un arreglo o embebido en una interfaz.
+
+    Una instancia cuenta como su genérico (type A[P any] struct{ a A[*P] }).
+    """
+    if t is None or profundidad > 40:
+        return False
     if isinstance(t, T.Nombrado):
-        if id(t) in vistos:
-            return t is buscado
-        vistos = vistos | {id(t)}
-        sub = t._sub
-        if sub is None:
+        if t.base() is buscado:
+            return True
+        if any(t is v for v in vistos) or (t._sub is None and t.origen is None):
             return False
-        return _contiene(sub, buscado, vistos)
+        if t.origen is not None and isinstance(t.origen._sub, T.Nombrado):
+            return _contiene(t.origen._sub, buscado, profundidad + 1, (*vistos, t))  # type N[P any] M[P]
+        t.subyacente()  # calcula el de una instancia
+        return _contiene(t._sub, buscado, profundidad + 1, (*vistos, t))
     if isinstance(t, T.Struct):
-        return any(c.tipo is buscado or _contiene(c.tipo, buscado, vistos) for c in t.campos)
+        return any(_contiene(c.tipo, buscado, profundidad + 1, vistos) for c in t.campos)
     if isinstance(t, T.Arreglo):
-        return t.elem is buscado or _contiene(t.elem, buscado, vistos)
+        return _contiene(t.elem, buscado, profundidad + 1, vistos)
+    if isinstance(t, T.Interfaz):
+        partes = t.embebidos + [x.tipo for u in t.uniones for x in u]
+        return any(_contiene(e, buscado, profundidad + 1, vistos) for e in partes)
     return False
 
 
@@ -415,13 +483,12 @@ def firma_funcion(az: N.Analizador, n: Nodo, receptor_tparams: list[T.ParamTipo]
     tparams_nodos = [h for h in n.hijos if h.tipo == "TypeParam"]
     sig = [h for h in n.hijos if h.tipo in ("Param", "Params", "Results")]
     N.abrir(az, n.dato or "func")
-    tparams = N.declarar_tparams(az, tparams_nodos) if tparams_nodos else []
+    # Antes que los propios: la restricción de un método genérico puede nombrar los del receptor.
     for p in receptor_tparams or []:
         az.ambito.objetos[p.nombre] = Objeto(p.nombre, "tipo", p)
+    tparams = N.declarar_tparams(az, tparams_nodos) if tparams_nodos else []
     firma = N.firma_de(az, sig, n, tparams)
     N.cerrar(az)
-    for v in firma.params + firma.resultados:
-        N.tipo_usable(az, v.tipo, n)
     n.tparams_firma = tparams
     return firma
 
@@ -450,6 +517,11 @@ def _registrar_metodo(az: N.Analizador, n: Nodo) -> Objeto | None:
         if isinstance(destino, T.Puntero) and isinstance(destino.base, T.Nombrado) and not puntero:
             puntero, destino = True, destino.base
             obj.receptor_puntero = True
+        if isinstance(destino, T.Nombrado) and destino.targs:
+            reportar(az, N.R_METODOS, receptor, f"No se pueden declarar métodos en '{destino}': es un tipo genérico ya "
+                                                "instanciado.",
+                     f"Declara el método en el genérico: func (x {destino.nombre}[T]) ...", texto=nombre_base)
+            return _pendiente(obj, lambda: setattr(obj, "tipo", firma_funcion(az, n)))
         if isinstance(destino, T.Nombrado) and destino.paquete == az.paquete and not destino.targs:
             tipo_obj = next((o for o in az.global_.objetos.values()
                              if o.clase == "tipo" and o.tipo is destino), tipo_obj)
@@ -466,6 +538,10 @@ def _registrar_metodo(az: N.Analizador, n: Nodo) -> Objeto | None:
         return _pendiente(obj, lambda: setattr(obj, "tipo", firma_funcion(az, n)))
     nombrado: T.Nombrado = tipo_obj.tipo
     obj.nombrado = nombrado
+    for h in base_nodo.hijos if getattr(base_nodo, "clase", "") == "generico" else []:
+        if not getattr(h, "es_nombre", False):
+            reportar(az, N.R_GEN, receptor, f"Entre los corchetes del receptor van nombres, no el tipo '{h.dato}'.",
+                     f"Escribe el receptor así: ({receptor.dato or 'x'} {nombre_base}[T]).", texto=h.dato)
     args_receptor = [h.dato for h in base_nodo.hijos] if getattr(base_nodo, "clase", "") == "generico" else []
 
     def resolver():
@@ -562,6 +638,11 @@ def _revisar_main_e_init(az: N.Analizador, ast: Nodo, paquete: str) -> None:
 
 def sin_usar(az: N.Analizador) -> None:
     """Regla Declaraciones sin usar: variables locales, imports y etiquetas que nunca se usan."""
+    for nodo, copias in az.importados_con_punto:
+        if not any(obj.simbolo.usos for obj in copias):
+            ruta = nodo.dato.strip('"`')
+            reportar(az, N.R_USO, nodo, f"El paquete '{ruta}' se importa pero no se usa.",
+                     "Quita el import o usa el paquete.", texto=ruta)
     for obj, nodo in az.por_usar:
         if obj.simbolo is None or obj.simbolo.usos > 0:
             continue

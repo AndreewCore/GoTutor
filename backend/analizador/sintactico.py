@@ -155,7 +155,7 @@ def p_coma_opc(p):
                 | empty"""
     # Con la inserción de ';', una lista de varias líneas necesita coma tras
     # el último elemento para que el salto no cierre la instrucción.
-    p[0] = None
+    p[0] = p[1]
 
 
 # ===========================================================================
@@ -383,6 +383,10 @@ def p_spec_type(p):
                  | ID tparams_decl tipo"""
     tparams = p[2] if len(p) == 4 else []
     tipo = p[len(p) - 1]
+    if len(p) == 3 and getattr(tipo, "largo", None) is not None:
+        # `type T[P ([]int)] struct{}` se leyó como un arreglo de largo P([]int).
+        tparams = _largo_a_tparams(tipo.largo)
+        tipo = tipo.hijos[0] if tparams else tipo
     if tipo.tipo == "Type" and tipo.dato.startswith("struct{") and getattr(tipo, "es_struct", False):
         # Mismo nodo que el avance 2: el struct con sus campos como hijos.
         p[0] = Nodo("StructDecl", p[1], p.lineno(1), [*tparams, *tipo.hijos])
@@ -392,9 +396,15 @@ def p_spec_type(p):
 
 def p_spec_type_alias(p):
     """spec_type : ID ASIGNA tipo
-                 | ID tparams_decl ASIGNA tipo"""
+                 | ID tparams_decl ASIGNA tipo
+                 | ID CORCHETE_IZQ expresion CORCHETE_DER ASIGNA tipo"""
     # Un alias también puede ser genérico (type A[P any] = Lista[P]).
     tparams = p[2] if len(p) == 5 else []
+    if len(p) == 7:
+        tparams = _largo_a_tparams(p[3])
+        if not tparams:
+            _error_en(p, 5, "Token inesperado: '='.",
+                      "Un alias genérico lleva parámetros con su restricción: type A[P any] = []P.")
     p[0] = Nodo("TypeAlias", p[1], p.lineno(1), [*tparams, p[len(p) - 1]])
 
 
@@ -422,12 +432,17 @@ def p_nombres_tparam(p):
 def p_tparams_decl(p):
     """tparams_decl : CORCHETE_IZQ tparams_tipo coma_opc CORCHETE_DER
                     | CORCHETE_IZQ expresion COMA CORCHETE_DER
-                    | CORCHETE_IZQ expresion COMA tparams coma_opc CORCHETE_DER"""
+                    | CORCHETE_IZQ expresion COMA tparams coma_opc CORCHETE_DER
+                    | CORCHETE_IZQ tparam_mixto coma_opc CORCHETE_DER
+                    | CORCHETE_IZQ tparam_mixto COMA tparams coma_opc CORCHETE_DER"""
     # Los parámetros de `type T[...]`. Lo que empieza como una expresión
     # (`[P *C, ...]`, `[K, V any]`) se lee como tal y se convierte: con un
     # solo parámetro y sin coma, `[P *C]` es un arreglo, como en Go.
     if p.slice[2].type == "tparams_tipo":
         p[0] = p[2]
+        return
+    if p.slice[2].type == "tparam_mixto":
+        p[0] = p[2] + (p[4] if len(p) == 7 else [])
         return
     nombre, restriccion = _expr_a_tparam(p[2])
     resto = p[4] if len(p) == 7 else []
@@ -446,6 +461,60 @@ def p_tparams_decl(p):
     p[0] = [Nodo("TypeParam", nombre, p[2].linea, [restriccion]), *resto]
 
 
+def _tiene_tipo_claro(e: Nodo) -> bool:
+    """True si la expresión solo puede ser un tipo (`([]int)`, `*(func())`), con la misma regla que el parser de Go."""
+    if e.tipo in ("Type", "MapType"):
+        return True
+    return e.tipo in ("ParenExpr", "UnaryExpr", "BinaryExpr") and any(_tiene_tipo_claro(h) for h in e.hijos)
+
+
+def _largo_a_tparams(e: Nodo) -> list[Nodo]:
+    """El parámetro de tipo que se leyó como largo de un arreglo, o [] si es de verdad un largo.
+
+    `[P ([]int)]` y `[P *(func()) | string]` no necesitan la coma final porque
+    dentro hay algo que solo puede ser un tipo; `[P (C)]` es la llamada P(C).
+    """
+    partes = [e]
+    while partes[-1].tipo == "BinaryExpr" and partes[-1].dato == "|":
+        partes.append(partes[-1].hijos[0])
+    primera = partes[-1]
+    claro = any(_tiene_tipo_claro(x.hijos[1]) for x in partes[:-1]) or any(
+        _tiene_tipo_claro(h) for h in primera.hijos if primera.tipo in ("CallExpr", "BinaryExpr"))
+    nombre, restriccion = _expr_a_tparam(e) if claro else (None, None)
+    return [Nodo("TypeParam", nombre, e.linea, [restriccion])] if nombre and restriccion else []
+
+
+def p_tparam_mixto(p):
+    """tparam_mixto : expresion POR tipo_arg resto_union
+                    | expresion O_BITS termino_solo_tipo resto_union
+       termino_solo_tipo : TILDE tipo
+                         | tipo_arg
+       resto_union : resto_union O_BITS termino
+                   | empty"""
+    # `[P *struct{}]`, `[P *int | ~string]`: empieza como una expresión, pero
+    # lo que sigue solo puede ser un tipo, así que es un parámetro de tipo.
+    regla = p.slice[0].type
+    if regla == "termino_solo_tipo":
+        p[0] = p[1] if len(p) == 2 else _tipo("~" + _texto(p[2]), p.lineno(1), [p[2]], "tilde")
+        return
+    if regla == "resto_union":
+        p[0] = [] if len(p) == 2 else p[1] + [p[3]]
+        return
+    if p.slice[2].type == "POR":
+        nombre = p[1].dato if p[1].tipo == "Ident" else None
+        restriccion = _tipo("*" + _texto(p[3]), p.lineno(2), [p[3]], "puntero")
+    else:
+        nombre, izq = _expr_a_tparam(p[1])
+        restriccion = izq and _tipo(f"{_texto(izq)} | {_texto(p[3])}", p.lineno(2), [izq, p[3]], "union")
+    if nombre is None or restriccion is None:
+        _error_en(p, 2, "Los parámetros de tipo se escriben 'nombre restricción': [T any].",
+                  "Revisa el primer parámetro entre los corchetes.")
+        nombre, restriccion = "_", _tipo("any", p.lineno(2))
+    for termino in p[4]:
+        restriccion = _tipo(f"{_texto(restriccion)} | {_texto(termino)}", p.lineno(2), [restriccion, termino], "union")
+    p[0] = [Nodo("TypeParam", nombre, p[1].linea, [restriccion])]
+
+
 def _expr_a_tparam(e: Nodo) -> tuple[str | None, Nodo | None]:
     """Separa `P *C | D` (leído como expresión) en el nombre P y su restricción.
 
@@ -454,6 +523,10 @@ def _expr_a_tparam(e: Nodo) -> tuple[str | None, Nodo | None]:
     """
     if e.tipo == "Ident":
         return e.dato, None
+    if e.tipo == "CallExpr" and e.dato and "." not in e.dato and len(e.hijos) == 1 and e.hijos[0].tipo != "Ellipsis":
+        # `[P (int),]` se leyó como la llamada P(int).
+        tipo = _expr_a_tipo(e.hijos[0])
+        return (e.dato, tipo) if tipo is not None else (None, None)
     if e.tipo == "BinaryExpr" and e.dato == "*" and e.hijos[0].tipo == "Ident":
         base = _expr_a_tipo(e.hijos[1])
         if base is not None:
@@ -564,6 +637,10 @@ def _hijos_firma(firma: dict) -> list[Nodo]:
         return list(params)
     if "tipo" in res:
         return [*params, Nodo("Results", "", res["linea"], [res["tipo"]])]
+    for r in res["lista"]:
+        if getattr(r.hijos[0], "variadico", False):
+            _error(r.linea, 1, "Un resultado no puede ser variádico (...T).",
+                   "Devuelve un slice: func f() []int.")
     lista = [r if r.dato else r.hijos[0] for r in res["lista"]]
     return [Nodo("Params", "", params[0].linea if params else res["linea"], params),
             Nodo("Results", "", res["linea"], lista)]
@@ -621,7 +698,7 @@ def p_nombre_y_corchetes(p):
         t.elemento = p[3]
         p[0] = (True, t)
     elif len(p) == 6:
-        if len(p[2]) != 1:
+        if len(p[2]) != 1 or p[3] is not None:
             _error_en(p, 1, "La longitud de un arreglo es una sola expresión: [N]T.",
                       "Quita las comas entre los corchetes.")
         t = _tipo(f"[{_texto_expr(p[2][0])}]{_texto(p[5])}", linea, [p[5]], "arreglo")
@@ -724,7 +801,11 @@ def _agrupar_parametros(elementos: list) -> list[Nodo]:
 def p_tipo(p):
     """tipo : tipo_sin_paren
             | PAREN_IZQ tipo PAREN_DER"""
-    p[0] = p[1] if len(p) == 2 else p[2]
+    if len(p) == 2:
+        p[0] = p[1]
+    else:
+        p[0] = p[2]
+        p[0].es_nombre = False  # `(x)` es un tipo: no puede nombrar un parámetro
 
 
 def p_tipo_sin_paren(p):
@@ -1040,7 +1121,10 @@ def p_conversion(p):
     """conversion : tipo_conversion PAREN_IZQ expresion coma_opc PAREN_DER
        tipo_conversion : tipo_compuesto
                        | tipo_interfaz
+                       | tipo_func
                        | tipo_chan"""
+    # `func()(x)` lee (x) como resultados; con un resultado escrito, `func() int(x)`
+    # ya no es ambiguo (spec §Conversions).
     if len(p) == 2:
         p[0] = p[1]
     else:
@@ -1072,6 +1156,13 @@ def p_selector(p):
         p[0] = Nodo("SelectorExpr", f"{p[1].dato}.{p[3]}", p[1].linea)
     else:
         p[0] = Nodo("SelectorExpr", "." + p[3], p.lineno(2), [p[1]])
+
+
+def p_expresion_metodo_literal(p):
+    """primaria : struct_t PUNTO ID
+                | tipo_interfaz PUNTO ID"""
+    # interface{ M() }.M: el receptor de una expresión de método puede ser un tipo literal.
+    p[0] = Nodo("SelectorExpr", "." + p[3], p.lineno(2), [p[1]])
 
 
 def p_asercion_tipo(p):
@@ -1521,7 +1612,21 @@ def p_cuerpo_switch(p):
 def p_clausulas(p):
     """clausulas : clausulas clausula
                  | empty"""
-    p[0] = [] if len(p) == 2 else p[1] + [p[2]]
+    p[0] = [] if len(p) == 2 else _agregar_clausula(p[1], p[2])
+
+
+def _agregar_clausula(anteriores: list[Nodo], nueva: Nodo) -> list[Nodo]:
+    """Agrega un case/default; el ';' de la sentencia anterior solo se omite antes de '}' (spec §Semicolons)."""
+    if anteriores and anteriores[-1].sin_separador:
+        _error(nueva.linea, nueva.columna, f"Falta un ';' o un salto de línea antes de '{nueva.dato}'.",
+               f"Escribe '{nueva.dato}' en su propia línea.")
+    return anteriores + [nueva]
+
+
+def _marcar_clausula(p, sentencias: list) -> None:
+    """Guarda dónde empieza la cláusula y si su última sentencia quedó sin ';'."""
+    p[0].columna = columna(_memoria.lexer.lexdata, p.lexpos(1))
+    p[0].sin_separador = sentencias[-1] is not None
 
 
 def p_clausula(p):
@@ -1534,6 +1639,7 @@ def p_clausula(p):
         p[0] = Nodo("CaseClause", "case", p.lineno(1), [cabeza, *_sin_nulos(p[4])])
     else:
         p[0] = Nodo("CaseClause", "default", p.lineno(1), _sin_nulos(p[3]))
+    _marcar_clausula(p, p[len(p) - 1])
 
 
 def p_sentencia_select(p):
@@ -1544,7 +1650,7 @@ def p_sentencia_select(p):
 def p_clausulas_comm(p):
     """clausulas_comm : clausulas_comm clausula_comm
                       | empty"""
-    p[0] = [] if len(p) == 2 else p[1] + [p[2]]
+    p[0] = [] if len(p) == 2 else _agregar_clausula(p[1], p[2])
 
 
 def p_clausula_comm(p):
@@ -1552,11 +1658,13 @@ def p_clausula_comm(p):
                      | DEFAULT DOS_PUNTOS lista_sentencias"""
     if p.slice[1].type == "DEFAULT":
         p[0] = Nodo("CommClause", "default", p.lineno(1), _sin_nulos(p[3]))
+        _marcar_clausula(p, p[3])
         return
     if not _es_comunicacion(p[2]):
         _error_en(p, 2, "Cada 'case' de un select envía (ch <- v) o recibe (<-ch) por un canal.",
                   "Escribe el case como 'case v := <-ch:' o 'case ch <- v:'.")
     p[0] = Nodo("CommClause", "case", p.lineno(1), [p[2], *_sin_nulos(p[4])])
+    _marcar_clausula(p, p[4])
 
 
 def _es_comunicacion(nodo: Nodo) -> bool:

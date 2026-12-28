@@ -35,6 +35,7 @@ export function renderBar() {
       ${link('ejemplos', 'Ejemplos')}
       ${link('libre', 'Análisis libre')}
       ${link('guardados', 'Guardados', `<span class="count">${G.todos().length}</span>`)}
+      ${link('documentacion', 'Documentación')}
     </nav>
     <div class="bar-end">
     <button class="btn upbtn" data-act="upload" title="Subir archivos .go">

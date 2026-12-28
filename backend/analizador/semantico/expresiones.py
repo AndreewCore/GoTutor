@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from ..modelos import Nodo
 from . import constantes as C
 from . import nucleo as N
@@ -24,7 +26,7 @@ COMMAOK = "commaok"     # x.(T) o <-ch: admite v, ok
 class Op:
     """Operando: el resultado de revisar una expresión."""
 
-    __slots__ = ("modo", "tipo", "valor", "nodo", "objeto", "targs", "desplazado")
+    __slots__ = ("modo", "tipo", "valor", "nodo", "objeto", "targs", "desplazado", "pendientes")
 
     def __init__(self, modo: str, tipo: T.Tipo | None = None, valor=None, nodo: Nodo | None = None,
                  objeto=None):
@@ -38,6 +40,51 @@ class Op:
         # `1 << n` con n variable: la constante de la izquierda toma el tipo del contexto,
         # que tiene que ser entero (spec §Operators).
         self.desplazado = False
+        # Constantes de esa expresión que tienen que caber en el tipo que dé el contexto
+        # (el 256 de `var x uint8 = 256 << n`).
+        self.pendientes = ()
+
+
+def _desplazado(n: Nodo, tipo: T.Tipo, *operandos: Op) -> Op:
+    """Resultado no constante y sin tipo de operar con un `1 << n`; junta las constantes pendientes."""
+    resultado = Op(VALOR, tipo, nodo=n)
+    resultado.desplazado = True
+    valores = []
+    for o in operandos:
+        valores += [o.valor] if o.modo == CONST else o.pendientes
+    reales = [v.real if isinstance(v, C.Complejo) and v.imag == 0 else v for v in valores]
+    # Bastan los extremos y uno que no sea entero: si esos caben, caben todos.
+    enteros = [v for v in reales if not isinstance(v, C.Complejo) and v.denominator == 1]
+    otros = [v for v in reales if isinstance(v, C.Complejo) or v.denominator != 1]
+    resultado.pendientes = tuple(([min(enteros), max(enteros)] if enteros else []) + otros[:1])
+    return resultado
+
+
+def _pendiente_no_cabe(op: Op, t: T.Tipo) -> str | None:
+    """Motivo por el que una constante pendiente de `op` no cabe en `t`; la deja en op.valor para el mensaje."""
+    sub = t.subyacente()
+    if op.modo == CONST or isinstance(t, T.ParamTipo) or not isinstance(sub, T.Basico):
+        return None
+    for v in op.pendientes:
+        _, motivo = C.representar(v, sub)
+        if motivo:
+            op.valor = v
+            return motivo
+    return None
+
+
+def pendientes_caben(az: N.Analizador, op: Op, t: T.Tipo, nodo: Nodo) -> bool:
+    """Revisa, y reporta si no, que las constantes de un `1 << n` sin tipo quepan en `t`."""
+    motivo = _pendiente_no_cabe(op, t)
+    if motivo is None:
+        return True
+    if motivo == "desborda":
+        reportar(az, N.R_REPR, nodo, f"La constante {C.texto(op.valor)} no cabe en el tipo '{t}' (desborda).",
+                 N._rango_sugerencia(t.subyacente()))
+    else:
+        reportar(az, N.R_CONV, nodo, f"La constante {C.texto(op.valor)} no es entera: no cabe en '{t}' "
+                                     "sin perder los decimales.", "Usa un valor entero.")
+    return False
 
 
 def invalido(n: Nodo | None = None) -> Op:
@@ -119,7 +166,7 @@ def como_valor(az: N.Analizador, op: Op, n: Nodo, pista: T.Tipo | None = None) -
     if op.modo == COMMAOK:
         op.modo = VALOR
     if op.modo == VALOR and isinstance(op.tipo, T.Firma) and op.tipo.tparams \
-            and not (pista is not None and isinstance(pista.subyacente(), T.Firma)):
+            and not (pista is not None and isinstance(T.nucleo(pista), T.Firma)):
         reportar(az, N.R_GEN, n, f"La función genérica '{texto_expr(n)}' no se puede usar sin instanciarla.",
                  f"Llámala, o indica sus tipos: {texto_expr(n)}[int].", texto=texto_expr(n))
         return invalido(n)
@@ -180,9 +227,9 @@ def asignable(az: N.Analizador, op: Op, destino: T.Tipo) -> tuple[Op | None, str
     if T.identicos(v, destino):
         return op, None
     vs, ds = v.subyacente(), destino.subyacente()
-    if isinstance(v, T.Firma) and v.tparams and isinstance(ds, T.Firma):
+    if isinstance(v, T.Firma) and v.tparams and isinstance(T.nucleo(destino), T.Firma):
         from . import genericos
-        instancia = genericos.inferir_de_tipo(v, ds)
+        instancia = genericos.inferir_de_tipo(v, T.nucleo(destino), op.targs)
         if instancia is None:
             return None, "tipo"
         return asignable(az, Op(op.modo, instancia, nodo=op.nodo), destino)
@@ -226,6 +273,9 @@ def convertir_sin_tipo(op: Op, destino: T.Tipo) -> tuple[Op | None, str | None]:
         final = T.por_defecto(v) if T.es_interfaz(destino) else destino
         if not T.es_entero(final):
             return None, "desplazamiento"
+        motivo = _pendiente_no_cabe(op, final)
+        if motivo:
+            return None, motivo
     if isinstance(destino, T.ParamTipo):
         terminos = destino.interfaz().terminos()
         if not terminos:
@@ -237,6 +287,11 @@ def convertir_sin_tipo(op: Op, destino: T.Tipo) -> tuple[Op | None, str | None]:
         return Op(op.modo, destino, op.valor, op.nodo), None
     ds = destino.subyacente()
     if isinstance(ds, T.Interfaz):
+        if op.modo == CONST and T.es_numerico(v):
+            # En una interfaz la constante toma su tipo por defecto, y tiene que caber en él.
+            _, motivo = C.representar(op.valor, T.por_defecto(v))
+            if motivo:
+                return None, motivo
         if ds.vacia() or not ds.metodos_todos():
             defecto = T.por_defecto(v)
             if ds.terminos() is not None:
@@ -275,6 +330,8 @@ def asignar(az: N.Analizador, op: Op, destino: T.Tipo, nodo: Nodo, contexto: str
     convertido, motivo = asignable(az, op, destino)
     if motivo is None:
         return convertido
+    if motivo in ("desborda", "trunca") and T.es_interfaz(destino):
+        destino = T.por_defecto(op.tipo)
     recibido, esperado = T.mostrar(op.tipo), str(destino)
     texto = nombre or texto_expr(valor_nodo or op.nodo)
     if motivo == "conversion":
@@ -302,11 +359,13 @@ def asignar(az: N.Analizador, op: Op, destino: T.Tipo, nodo: Nodo, contexto: str
 
 
 def desplazamiento_por_defecto(az: N.Analizador, op: Op, nodo: Nodo) -> bool:
-    """Un `1.0 << n` sin contexto toma su tipo por defecto: si no es entero es un error. Devuelve si sirve."""
-    if op.desplazado and op.modo != CONST and T.sin_tipo(op.tipo) and not T.es_entero(T.por_defecto(op.tipo)):
+    """Un `1.0 << n` sin contexto toma su tipo por defecto: tiene que ser entero y caber. Devuelve si sirve."""
+    if not op.desplazado or op.modo == CONST or not T.sin_tipo(op.tipo):
+        return True
+    if not T.es_entero(T.por_defecto(op.tipo)):
         _error_desplazamiento_contexto(az, nodo, op, T.por_defecto(op.tipo))
         return False
-    return True
+    return pendientes_caben(az, op, T.por_defecto(op.tipo), nodo)
 
 
 def _error_desplazamiento_contexto(az, nodo, op: Op, destino: T.Tipo) -> None:
@@ -422,8 +481,28 @@ def _op_de_objeto(az: N.Analizador, obj, n: Nodo) -> Op:
 
 def _literal(az: N.Analizador, n: Nodo, pista) -> Op:
     """Literal básico: constante sin tipo con su valor exacto."""
-    tipo, v = C.valor_literal(n.dato)
+    try:
+        tipo, v = C.valor_literal(n.dato)
+        if isinstance(v, str):
+            _reservar_texto(az, v)
+    except C.ErrorConstante as e:
+        reportar(az, N.R_REPR, n, f"Literal inválido: {e}.", "Usa un valor más chico.")
+        return invalido(n)
     return Op(CONST, tipo, v, n)
+
+
+def _reservar_texto(az: N.Analizador, resultado: str, *operandos: Op) -> None:
+    """Descuenta `resultado` de la memoria para strings constantes del análisis; lanza ErrorConstante si no queda.
+
+    El límite por string no basta: miles de constantes cortas de escribir pueden guardar uno
+    grande cada una. Los operandos intermedios de a + b + c se devuelven, porque no se conservan.
+    """
+    az.memoria_textos -= sys.getsizeof(resultado)
+    for o in operandos:
+        if o.nodo is not None and o.nodo.tipo in ("BinaryExpr", "BasicLit"):
+            az.memoria_textos += sys.getsizeof(o.valor)
+    if az.memoria_textos < 0:
+        raise C.ErrorConstante("el texto no cabe en el límite del analizador (demasiados strings constantes)")
 
 
 def _paren(az: N.Analizador, n: Nodo, pista) -> Op:
@@ -456,6 +535,8 @@ def _binaria(az: N.Analizador, n: Nodo, pista) -> Op:
 
 def operar(az: N.Analizador, n: Nodo, op: str, x: Op, y: Op) -> Op:
     """Aplica `op` a dos operandos ya revisados; lo usan `a op b` y `x op= v`."""
+    if T.invalido(x.tipo) or T.invalido(y.tipo):
+        return invalido(n)
     x, y = _igualar(az, n, op, x, y)
     if x is None:
         return invalido(n)
@@ -469,6 +550,10 @@ def operar(az: N.Analizador, n: Nodo, op: str, x: Op, y: Op) -> Op:
     if not T.identicos(x.tipo, y.tipo):
         if op in _COMPARACION and (x.tipo is T.SIN_TIPO_NIL or y.tipo is T.SIN_TIPO_NIL):
             otro = y if x.tipo is T.SIN_TIPO_NIL else x
+            if T.admite_nil(otro.tipo) and op not in ("==", "!="):
+                reportar(az, N.R_OP, n, f"'{op}' no se aplica a nil: con nil solo se usa == o !=.",
+                         "Compara con == nil o != nil.")
+                return invalido(n)
             if T.admite_nil(otro.tipo):
                 return Op(VALOR, T.SIN_TIPO_BOOL, nodo=n)
         if op in ("==", "!=") and (T.es_interfaz(x.tipo) or T.es_interfaz(y.tipo)):
@@ -495,6 +580,9 @@ def operar(az: N.Analizador, n: Nodo, op: str, x: Op, y: Op) -> Op:
             # 1<<s == 1.0: los dos lados toman el tipo por defecto float64, que no se desplaza.
             _error_desplazamiento_contexto(az, n, x if x.desplazado else y, T.por_defecto(t))
             return invalido(n)
+        if (x.desplazado or y.desplazado) and T.sin_tipo(t) \
+                and not pendientes_caben(az, _desplazado(n, t, x, y), T.por_defecto(t), n):
+            return invalido(n)
         return _comparar(az, n, op, x, y)
     if not _operador_admite(op, t):
         _error_operador(az, n, op, x.tipo, y.tipo)
@@ -504,12 +592,12 @@ def operar(az: N.Analizador, n: Nodo, op: str, x: Op, y: Op) -> Op:
                  "Revisa el divisor: dividir entre 0 no tiene resultado.")
         return invalido(n)
     if (x.desplazado or y.desplazado) and T.sin_tipo(t) and not (x.modo == CONST and y.modo == CONST):
-        resultado = Op(VALOR, t, nodo=n)
-        resultado.desplazado = True
-        return resultado
+        return _desplazado(n, t, x, y)
     if x.modo == CONST and y.modo == CONST:
         try:
             v = C.binaria(op, x.valor, y.valor, T.es_entero(t) or t in (T.SIN_TIPO_INT, T.SIN_TIPO_RUNE))
+            if isinstance(v, str):
+                _reservar_texto(az, v, x, y)
         except C.ErrorConstante as e:
             regla = N.R_REPR if "no cabe" in str(e) else N.R_OP
             reportar(az, regla, n, f"Operación inválida entre constantes: {e}.", "Revisa los valores.")
@@ -539,8 +627,8 @@ def _igualar(az: N.Analizador, n: Nodo, op: str, x: Op, y: Op):
             if x.desplazado or y.desplazado:
                 # (1<<s) + 4.0 sigue sin tipo: el contexto decide si termina siendo entero.
                 resultado = (Op(x.modo, mayor, x.valor, x.nodo), Op(y.modo, mayor, y.valor, y.nodo))
-                for o in resultado:
-                    o.desplazado = True
+                for o, original in zip(resultado, (x, y)):
+                    o.desplazado, o.pendientes = True, original.pendientes
                 return resultado
             return Op(x.modo, mayor, x.valor, x.nodo), Op(y.modo, mayor, y.valor, y.nodo)
     return x, y
@@ -550,9 +638,12 @@ def _convertir_operando(az, n, op, o: Op, destino: T.Tipo, otro: T.Tipo) -> Op |
     """Convierte un operando sin tipo para operar con uno de tipo `destino`."""
     if o.tipo is T.SIN_TIPO_NIL:
         return o
-    if T.es_interfaz(destino) and op in _COMPARACION:
-        return Op(o.modo if o.modo != CONST else VALOR, T.por_defecto(o.tipo), o.valor, o.nodo)
+    a_interfaz = T.es_interfaz(destino) and op in _COMPARACION
+    if a_interfaz:
+        destino = T.por_defecto(o.tipo)
     convertido, motivo = convertir_sin_tipo(o, destino)
+    if a_interfaz and motivo is None:
+        return Op(o.modo if o.modo != CONST else VALOR, destino, o.valor, o.nodo)
     if motivo is None:
         return convertido
     if motivo == "desplazamiento":
@@ -584,7 +675,12 @@ def _comparar(az: N.Analizador, n: Nodo, op: str, x: Op, y: Op) -> Op:
     """== != < <= > >= entre operandos del mismo tipo; el resultado es un bool sin tipo."""
     t = x.tipo
     if op in ("==", "!="):
-        if not T.comparable(t) and not T.contiene_param(t):
+        if isinstance(t, T.ParamTipo) and not T.comparable(t):
+            reportar(az, N.R_OP, n, f"Los valores del parámetro de tipo '{t}' no se comparan con '{op}': su "
+                                    f"restricción admite tipos que no son comparables.",
+                     f"Restringe el parámetro: [{t} comparable].")
+            return invalido(n)
+        if not T.comparable(t):
             reportar(az, N.R_OP, n, f"Los valores de tipo '{T.mostrar(t)}' no se comparan con '{op}'; "
                                     "solo se pueden comparar contra nil.",
                      "Los slices, maps y funciones solo se comparan con nil; compara sus elementos "
@@ -597,7 +693,11 @@ def _comparar(az: N.Analizador, n: Nodo, op: str, x: Op, y: Op) -> Op:
                      "Compara valores del mismo tipo (int, float64 o string).")
         return invalido(n)
     if x.modo == CONST and y.modo == CONST:
-        return Op(CONST, T.SIN_TIPO_BOOL, C.comparar(op, x.valor, y.valor), n)
+        try:
+            return Op(CONST, T.SIN_TIPO_BOOL, C.comparar(op, x.valor, y.valor), n)
+        except C.ErrorConstante as e:
+            reportar(az, N.R_REPR, n, f"Comparación inválida entre constantes: {e}.", "Usa valores más chicos.")
+            return invalido(n)
     return Op(VALOR, T.SIN_TIPO_BOOL, nodo=n)
 
 
@@ -658,9 +758,15 @@ def _desplazamiento(az: N.Analizador, n: Nodo, x: Op, y: Op, pista) -> Op:
             reportar(az, N.R_OP, n, f"La cantidad a desplazar tiene que ser un entero no negativo, y es {C.texto(y.valor)}.",
                      "Usa un entero mayor o igual a 0.")
             return invalido(n)
+        if x.modo != CONST and C.representar(convertido, T.UINT)[1]:
+            reportar(az, N.R_REPR, n, f"La cantidad a desplazar, {C.texto(convertido)}, no cabe en el tipo 'uint' (desborda).",
+                     "Usa una cantidad más chica.")
+            return invalido(n)
         y = Op(CONST, T.SIN_TIPO_INT, convertido, y.nodo)
     elif y.desplazado and T.sin_tipo(y.tipo):
-        pass  # 1 << (1. << s): la cantidad sin tipo se vuelve un entero
+        # 1 << (1. << s): la cantidad sin tipo se vuelve un uint
+        if not pendientes_caben(az, y, T.UINT, n):
+            return invalido(n)
     elif not T.es_entero(y.tipo):
         reportar(az, N.R_OP, n, f"La cantidad a desplazar tiene que ser un entero, y es de tipo '{T.mostrar(y.tipo)}'.",
                  "Usa un número entero a la derecha de << o >>.")
@@ -677,9 +783,7 @@ def _desplazamiento(az: N.Analizador, n: Nodo, x: Op, y: Op, pista) -> Op:
         clase = x.tipo if x.tipo in (T.SIN_TIPO_INT, T.SIN_TIPO_RUNE) else T.SIN_TIPO_INT
         if y.modo != CONST:
             # La constante conserva su clase (1.0 << n es un float): el contexto decide si vale.
-            resultado = Op(VALOR, x.tipo, nodo=n)
-            resultado.desplazado = True
-            return resultado
+            return _desplazado(n, x.tipo, x)
         if y.modo == CONST:
             try:
                 return Op(CONST, clase, C.binaria(n.dato, convertido, y.valor, True), n)
@@ -689,14 +793,17 @@ def _desplazamiento(az: N.Analizador, n: Nodo, x: Op, y: Op, pista) -> Op:
         # `1 << n` con n variable: un entero sin tipo que toma el tipo del contexto (spec §Operators).
         return Op(VALOR, clase, nodo=n)
     if x.desplazado and T.sin_tipo(x.tipo):
-        resultado = Op(VALOR, x.tipo, nodo=n)
-        resultado.desplazado = True
-        return resultado
+        return _desplazado(n, x.tipo, x)
     if not T.es_entero(x.tipo):
         _error_desplazar(az, n, x.tipo)
         return invalido(n)
     if x.modo == CONST and y.modo == CONST:
-        v = N.valor_constante(C.binaria(n.dato, x.valor, y.valor, True), x.tipo, az, n, texto=n.dato)
+        try:
+            v = C.binaria(n.dato, x.valor, y.valor, True)
+        except C.ErrorConstante as e:
+            reportar(az, N.R_OP, n, f"Desplazamiento inválido: {e}.", "Usa una cantidad más chica.")
+            return invalido(n)
+        v = N.valor_constante(v, x.tipo, az, n, texto=n.dato)
         return Op(CONST, x.tipo, v, n) if v is not None else invalido(n)
     return Op(VALOR, x.tipo, nodo=n)
 
@@ -715,7 +822,9 @@ def _unaria(az: N.Analizador, n: Nodo, pista) -> Op:
     if op == "*":
         x = evaluar(az, n.hijos[0])
         if x.modo == TIPO:
-            return Op(TIPO, T.Puntero(x.tipo), nodo=n) if not T.invalido(x.tipo) else invalido(n)
+            if T.invalido(instanciado(az, x.tipo, n)):
+                return invalido(n)
+            return Op(TIPO, T.Puntero(N._elemento_usable(az, x.tipo, n)), nodo=n)
         x = valor(az, n.hijos[0]) if x.modo in (PAQUETE, INTEGRADA, COMMAOK) else x
         if x.modo == INVALIDO or not exigir_valor(az, x, N.R_OP, nodo=n):
             return invalido(n)
@@ -756,6 +865,8 @@ def _unaria(az: N.Analizador, n: Nodo, pista) -> Op:
             if v is None:
                 return invalido(n)
         return Op(CONST, x.tipo, v, n)
+    if x.desplazado and T.sin_tipo(x.tipo):
+        return _desplazado(n, x.tipo, x)
     return Op(VALOR, x.tipo, nodo=n)
 
 
@@ -850,6 +961,7 @@ def seleccionar(az: N.Analizador, n: Nodo, base: Op, base_nodo: Nodo, nombre: st
         return Op(modo, m.tipo, nodo=n)
     if m.tipo is None:
         return invalido(n)
+    N.referir(az, m.objeto)
     if m.receptor_puntero and not m.indirecto and base.modo != VARIABLE and not isinstance(t.subyacente(), T.Puntero):
         reportar(az, N.R_METODOS, n, f"El método '{nombre}' tiene receptor puntero y '{texto_expr(base_nodo)}' "
                                      "no es una variable: no se le puede tomar la dirección.",
@@ -903,13 +1015,14 @@ def _revisar_exportado(az, n, t, nombre) -> None:
 
 def _expresion_metodo(az, n, t: T.Tipo, nombre: str) -> Op:
     """T.M o (*T).M: la función del método con el receptor como primer parámetro."""
-    if T.invalido(t):
+    if T.invalido(instanciado(az, t.base if isinstance(t, T.Puntero) else t, n)):
         return invalido(n)
     m = T.buscar_miembro(t, nombre, _firma_de_metodo)
     if m is None or m.clase != "metodo" or m.tipo is None:
         reportar(az, N.R_SEL, n, f"El tipo '{t}' no tiene el método '{nombre}'.",
                  "Revisa el nombre del método.", texto=nombre)
         return invalido(n)
+    N.referir(az, m.objeto)
     if m.receptor_puntero and not m.indirecto and not isinstance(t, T.Puntero):
         reportar(az, N.R_METODOS, n, f"El método '{nombre}' tiene receptor puntero: escribe (*{t}).{nombre}.",
                  "Usa la expresión con el puntero.", texto=nombre)
@@ -1000,7 +1113,7 @@ def indexar(az: N.Analizador, n: Nodo, base: Op, base_nodo: Nodo, indice_nodo: N
     if isinstance(sub, T.Basico) and sub.clase == "string":
         elem = T.BYTE
         if base.modo == CONST:
-            largo = len(base.valor.encode("utf-8", "surrogatepass"))
+            largo = C.largo_string(base.valor)
     elif isinstance(sub, T.Arreglo):
         elem, largo = sub.elem, sub.largo
         modo = VARIABLE if base.modo == VARIABLE else VALOR
@@ -1046,7 +1159,8 @@ def indice_entero(az: N.Analizador, n: Nodo, indice_nodo: Nodo, largo: int | Non
             return None
         i = Op(CONST, T.INT, v, i.nodo)
     elif i.desplazado and T.sin_tipo(i.tipo):
-        return -1  # a[1. << s]: en un índice el desplazamiento sin tipo es un int
+        # a[1. << s]: en un índice el desplazamiento sin tipo es un int
+        return -1 if pendientes_caben(az, i, T.INT, n) else None
     elif not T.es_entero(i.tipo):
         reportar(az, N.R_IND, n, f"El índice tiene que ser un entero, y es de tipo '{T.mostrar(i.tipo)}'.",
                  "Usa un entero como índice; para buscar por otra clave usa un map.", texto=texto_expr(indice_nodo))
@@ -1063,6 +1177,12 @@ def indice_entero(az: N.Analizador, n: Nodo, indice_nodo: Nodo, largo: int | Non
             return None
         return int(i.valor)
     return -1
+
+
+def _es_bytes_o_string(sub: T.Tipo) -> bool:
+    """string o []byte."""
+    from .integradas import _bytes_o_string
+    return _bytes_o_string(sub)
 
 
 def _rebanado(az: N.Analizador, n: Nodo, pista) -> Op:
@@ -1083,7 +1203,9 @@ def _rebanado(az: N.Analizador, n: Nodo, pista) -> Op:
             return invalido(n)
         resultado = T.STRING if base.tipo is T.SIN_TIPO_STRING else base.tipo
         if base.modo == CONST:
-            largo = len(base.valor.encode("utf-8", "surrogatepass"))
+            largo = C.largo_string(base.valor)
+    elif sub is None and T.todos_cumplen(base.tipo, _es_bytes_o_string) and len(partes) == 2:
+        resultado = base.tipo  # un parámetro ~[]byte | ~string se rebana como un string
     elif isinstance(sub, T.Arreglo):
         if base.modo != VARIABLE:
             reportar(az, N.R_IND, n, f"No se puede rebanar '{texto_expr(base_nodo)}': un arreglo tiene que ser "
@@ -1123,7 +1245,7 @@ def _asercion(az: N.Analizador, n: Nodo, pista) -> Op:
     x = valor(az, n.hijos[0])
     if len(n.hijos) < 2:
         return invalido(n)
-    t = N.tipo_de(az, n.hijos[1])
+    t = N.tipo_usable(az, N.tipo_de(az, n.hijos[1]), n)
     if x.modo == INVALIDO or T.invalido(t):
         return invalido(n)
     if not revisar_asercion(az, n, x, t):
@@ -1169,9 +1291,12 @@ def _llamada(az: N.Analizador, n: Nodo, pista) -> Op:
     f = evaluar(az, fun_nodo)
     nombre = texto_expr(fun_nodo)
     if f.modo == TIPO:
+        n.efecto = "conversión"
         return conversion(az, n, f.tipo, args, nombre)
     if f.modo == INTEGRADA:
-        return integradas.llamar(az, n, f.objeto.nombre, args, pista)
+        resultado = integradas.llamar(az, n, f.objeto.nombre, args, pista)
+        n.efecto = "constante" if resultado.modo == CONST else "llamada"
+        return resultado
     if f.modo == PAQUETE:
         f = valor(az, fun_nodo)
     if f.modo == INVALIDO or T.invalido(f.tipo):
@@ -1207,15 +1332,22 @@ def _visitar_argumentos(az: N.Analizador, args: list[Nodo]) -> None:
         evaluar(az, a.hijos[0] if a.tipo == "Ellipsis" else a)
 
 
-def ops_argumentos(az: N.Analizador, args: list[Nodo], firma: T.Firma | None = None) -> tuple[list[Op], bool]:
+def ops_argumentos(az: N.Analizador, args: list[Nodo], firma: T.Firma | None = None,
+                   solo_funciones: bool = False) -> tuple[list[Op], bool]:
     """Operandos de los argumentos; un único argumento de varios valores se expande (f(g())).
 
+    Cada uno se evalúa sabiendo el tipo de su parámetro; con `solo_funciones`,
+    solo si es de función (al inferir, los demás tipos aún no se conocen).
     Devuelve (operandos, si el último lleva '...').
     """
     puntos = bool(args) and args[-1].tipo == "Ellipsis"
     nodos = [a.hijos[0] if a.tipo == "Ellipsis" else a for a in args]
     if len(nodos) == 1 and not puntos:
         pista = firma.params[0].tipo if firma and firma.params else None
+        if firma and firma.variadica and len(firma.params) == 1 and isinstance(pista, T.Slice):
+            pista = pista.elem
+        if solo_funciones and pista is not None and not isinstance(pista.subyacente(), T.Firma):
+            pista = None
         op = evaluar(az, nodos[0], pista)
         if op.modo != INVALIDO and isinstance(op.tipo, T.Tupla):
             return [Op(VALOR, t, nodo=nodos[0]) for t in op.tipo.tipos], False
@@ -1223,7 +1355,7 @@ def ops_argumentos(az: N.Analizador, args: list[Nodo], firma: T.Firma | None = N
             op.modo = VALOR
         if op.modo in (TIPO, PAQUETE, INTEGRADA):
             op = valor(az, nodos[0])
-        return [op], False
+        return [como_valor(az, op, nodos[0], pista) if solo_funciones else op], False
     ops = []
     for i, a in enumerate(nodos):
         pista = None
@@ -1231,6 +1363,8 @@ def ops_argumentos(az: N.Analizador, args: list[Nodo], firma: T.Firma | None = N
             pista = firma.params[min(i, len(firma.params) - 1)].tipo
             if firma.variadica and i >= len(firma.params) - 1 and isinstance(pista, T.Slice) and not puntos:
                 pista = pista.elem
+            if solo_funciones and not isinstance(pista.subyacente(), T.Firma):
+                pista = None
         ops.append(valor(az, a, pista))
     return ops, puntos
 
@@ -1300,16 +1434,37 @@ def conversion(az: N.Analizador, n: Nodo, t: T.Tipo, args: list[Nodo], nombre: s
     return convertir(az, n, x, t)
 
 
+def instanciado(az: N.Analizador, t: T.Tipo, n: Nodo) -> T.Tipo:
+    """Exige que un tipo genérico lleve sus argumentos (`Lista[int]`, no `Lista`)."""
+    if isinstance(t, T.Nombrado) and t.tparams and not t.targs:
+        reportar(az, N.R_GEN, n, f"El tipo genérico '{t}' necesita sus argumentos de tipo.",
+                 f"Escribe los tipos entre corchetes: {t}[int].", texto=str(t))
+        return T.INVALIDO
+    return t
+
+
 def convertir(az: N.Analizador, n: Nodo, x: Op, t: T.Tipo) -> Op:
     """Revisa y aplica la conversión de `x` al tipo `t`."""
+    if T.invalido(N.tipo_usable(az, instanciado(az, t, n), n)):
+        return invalido(n)
     ts = t.subyacente()
+    if isinstance(t, T.ParamTipo) and x.modo == CONST and T.es_numerico(x.tipo) and T.es_numerico(t):
+        # La constante tiene que caber en cada tipo del conjunto (spec §Conversions).
+        for termino in t.interfaz().terminos():
+            if C.representar(x.valor, termino.tipo.subyacente())[1] == "desborda":
+                reportar(az, N.R_REPR, n, f"La constante {C.texto(x.valor)} no cabe en '{termino.tipo}', uno de los tipos "
+                                          f"de '{t}' (desborda).", "Usa un valor que quepa en todos.")
+                return invalido(n)
     if x.desplazado and x.modo != CONST and T.sin_tipo(x.tipo) \
             and not T.es_entero(T.por_defecto(x.tipo) if T.es_interfaz(t) else t):
         _error_desplazamiento_contexto(az, n, x, t)  # float32(1 << s): la constante sería float32
         return invalido(n)
+    if x.desplazado and T.sin_tipo(x.tipo) \
+            and not pendientes_caben(az, x, T.por_defecto(x.tipo) if T.es_interfaz(t) else t, n):
+        return invalido(n)
     if x.modo == CONST and isinstance(ts, T.Basico) and not isinstance(t, T.ParamTipo):
         if T.es_entero(x.tipo) and ts.clase == "string":
-            return Op(CONST, t, chr(int(x.valor)) if 0 <= int(x.valor) <= 0x10FFFF else "�", n)
+            return Op(CONST, t, C.runa_a_string(int(x.valor)), n)
         if x.tipo.subyacente().clase != "string" and ts.clase != "string" and ts.clase != "bool" \
                 and x.tipo.subyacente().clase != "bool":
             v, motivo = C.representar(x.valor, ts)
@@ -1469,7 +1624,7 @@ def _literal_struct(az, n, t, sub: T.Struct, elementos: list[Nodo]) -> None:
         return
     externo = isinstance(t, T.Nombrado) and bool(t.paquete)
     if con_clave:
-        vistos = set()
+        vistos, promovidos = set(), []
         for e in con_clave:
             clave, v = e.hijos
             if clave.tipo != "Ident":
@@ -1483,6 +1638,7 @@ def _literal_struct(az, n, t, sub: T.Struct, elementos: list[Nodo]) -> None:
                 m = T.buscar_miembro(base_literal(t), clave.dato, _firma_de_metodo)
                 if m is not None and m.clase == "campo" and not m.ambiguo and not m.indirecto:
                     campo = m.objeto
+                    promovidos.append((e, clave.dato, sub.campos[m.ruta[0]].nombre))
             if campo is None and incompleto(t):
                 evaluar(az, v)
                 continue
@@ -1502,6 +1658,11 @@ def _literal_struct(az, n, t, sub: T.Struct, elementos: list[Nodo]) -> None:
             op = valor(az, v, campo.tipo)
             if exigir_valor(az, op, N.R_ASIG, clave.dato, e):
                 asignar(az, op, campo.tipo, e, "campo", clave.dato, v)
+        for e, nombre, embebido in promovidos:
+            if embebido in vistos:
+                reportar(az, N.R_LIT, e, f"El campo promovido '{nombre}' y el struct embebido '{embebido}' que lo contiene "
+                                         "no pueden ir en el mismo literal.",
+                         f"Da el valor dentro de {embebido}: ..., o solo los campos promovidos.", texto=nombre)
         return
     if not elementos:
         return
