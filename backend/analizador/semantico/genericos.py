@@ -72,11 +72,15 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
     ops, puntos = E.ops_argumentos(az, args, firma, solo_funciones=True)
     if any(o.modo == E.INVALIDO for o in ops):
         return None
-    mapa: dict = dict(zip(firma.tparams, parciales or []))
+    # Los tipos escritos no cambian: f[any](1) recibe un any aunque el argumento sea int.
+    fijos: dict = dict(zip(firma.tparams, parciales or []))
+    libres = [p for p in firma.tparams if p not in fijos]
+    mapa = dict(fijos)
     params = _params_para(firma, len(ops), puntos)
     if params is None:
         E.argumentos(az, n, firma, args, nombre, ops, puntos)
         return None
+    params = [T.sustituir(p, fijos) for p in params]
     sin_tipo, genericas = [], []
     for i, (o, p) in enumerate(zip(ops, params)):
         if o.modo == E.NOVALOR or isinstance(o.tipo, T.Tupla):
@@ -88,7 +92,7 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
         if isinstance(o.tipo, T.Firma) and o.tipo.tparams:
             genericas.append((i, o, p))
             continue
-        if not _unificar(p, o.tipo, mapa, firma.tparams):
+        if not _unificar(p, o.tipo, mapa, libres):
             reportar(az, N.R_GEN, n, f"No se pueden inferir los tipos de '{nombre}': el argumento "
                                      f"'{E.texto_expr(o.nodo)}' es de tipo '{T.mostrar(o.tipo)}' y no encaja con '{p}'.",
                      "Revisa los tipos de los argumentos o escribe los tipos: f[int](...).",
@@ -99,7 +103,7 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
     # (int < rune < float < complex): g(1, 2.5) infiere float64 (spec §Type inference).
     mayores: dict = {}
     for o, p in sin_tipo:
-        if isinstance(p, T.ParamTipo) and p in firma.tparams and p not in mapa and o.tipo is not T.SIN_TIPO_NIL:
+        if isinstance(p, T.ParamTipo) and p in libres and p not in mapa and o.tipo is not T.SIN_TIPO_NIL:
             actual = mayores.get(p)
             rango = T.RANGO_SIN_TIPO.get(o.tipo, -1)
             if actual is None or rango > T.RANGO_SIN_TIPO.get(actual, -1):
@@ -111,7 +115,7 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
         # La función genérica toma sus tipos del parámetro, con lo que ya se sabe de los demás.
         esperado = T.sustituir(p, mapa).subyacente()
         instancia = inferir_de_tipo(o.tipo, esperado, o.targs) if isinstance(esperado, T.Firma) else None
-        if instancia is not None and _unificar(p, instancia, mapa, firma.tparams):
+        if instancia is not None and _unificar(p, instancia, mapa, libres):
             ops[i] = E.Op(o.modo, instancia, nodo=o.nodo)
     _por_restricciones(firma.tparams, mapa)
     faltan = [p.nombre for p in firma.tparams if p not in mapa]
@@ -120,6 +124,7 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
                  f"Escribe los tipos entre corchetes: {nombre.split('(')[0]}[{', '.join(p.nombre for p in firma.tparams)}](...).",
                  texto=nombre.split("(")[0])
         return None
+    mapa.update(fijos)
     targs = [mapa[p] for p in firma.tparams]
     if not revisar_restricciones(az, n, firma.tparams, targs, nombre):
         return None
@@ -133,11 +138,13 @@ def inferir_de_tipo(generica: T.Firma, destino: T.Firma, parciales: list[T.Tipo]
 
     None si no encaja, si falta algún tipo o si uno no cumple su restricción.
     """
-    mapa: dict = dict(zip(generica.tparams, parciales or []))
-    if not _unificar(T.Firma(generica.params, generica.resultados, generica.variadica), destino, mapa,
-                     generica.tparams):
+    fijos: dict = dict(zip(generica.tparams, parciales or []))
+    mapa = dict(fijos)
+    patron = T.sustituir(T.Firma(generica.params, generica.resultados, generica.variadica), fijos)
+    if not _unificar(patron, destino, mapa, [p for p in generica.tparams if p not in fijos]):
         return None
     _por_restricciones(generica.tparams, mapa)
+    mapa.update(fijos)
     if any(p not in mapa for p in generica.tparams):
         return None
     for p in generica.tparams:

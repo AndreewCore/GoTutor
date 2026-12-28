@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from ..modelos import Nodo, Simbolo
 from . import expresiones as E
 from . import nucleo as N
@@ -91,9 +93,15 @@ def importar(az: N.Analizador, n: Nodo) -> None:
         if paquete is None:
             az.importa_con_punto = True
             return
+        # Copias propias de este análisis: el resumen del paquete se comparte y aquí se cuentan los usos.
+        copias = []
         for obj in paquete.ambito.objetos.values():
             if obj.exportado and obj.nombre not in az.global_.objetos:
-                az.global_.objetos[obj.nombre] = obj
+                propio = copy.copy(obj)
+                propio.simbolo = Simbolo(nombre=obj.nombre, tipo="", categoria="", ambito="", linea=n.linea)
+                az.global_.objetos[obj.nombre] = propio
+                copias.append(propio)
+        az.importados_con_punto.append((n, copias))
         return
     obj = Objeto(nombre, "paquete", None, n.linea, n)
     obj.paquete = paquete
@@ -624,6 +632,11 @@ def _revisar_main_e_init(az: N.Analizador, ast: Nodo, paquete: str) -> None:
 
 def sin_usar(az: N.Analizador) -> None:
     """Regla Declaraciones sin usar: variables locales, imports y etiquetas que nunca se usan."""
+    for nodo, copias in az.importados_con_punto:
+        if not any(obj.simbolo.usos for obj in copias):
+            ruta = nodo.dato.strip('"`')
+            reportar(az, N.R_USO, nodo, f"El paquete '{ruta}' se importa pero no se usa.",
+                     "Quita el import o usa el paquete.", texto=ruta)
     for obj, nodo in az.por_usar:
         if obj.simbolo is None or obj.simbolo.usos > 0:
             continue

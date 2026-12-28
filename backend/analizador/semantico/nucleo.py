@@ -77,6 +77,7 @@ class Objeto:
         self.receptor_puntero = False
         self.tparams_receptor: list[T.ParamTipo] = []
         self.exportado = nombre[:1].isupper()
+        self.supuesto = False  # se declaró solo para no repetir "no ha sido declarado"
         self.referencias: list[Objeto] = []
 
     def usar(self) -> None:
@@ -132,6 +133,8 @@ class Analizador:
         # Tipos declarados, para buscar los que se contienen a sí mismos.
         self.tipos_declarados: list[tuple[Nombrado, Nodo]] = []
         self.importa_con_punto = False
+        # Un `import . "fmt"` y los nombres que trajo, para saber si se usó alguno.
+        self.importados_con_punto: list[tuple[Nodo, list[Objeto]]] = []
         self.iota: int | None = None
         # Bytes que aún pueden ocupar los strings constantes (ver E._reservar_texto).
         self.memoria_textos = 64 * 1024 * 1024
@@ -212,6 +215,7 @@ def declarar(az: Analizador, obj: Objeto, nodo: Nodo | None = None, categoria: s
     if obj.nombre == "_":
         return obj
     ambito = az.ambito
+    olvidar_supuesto(az, obj.nombre)
     previo = ambito.objetos.get(obj.nombre)
     if previo is not None and nodo is not None:
         donde = f" en la línea {previo.linea}" if previo.linea else ""
@@ -230,6 +234,13 @@ def declarar(az: Analizador, obj: Objeto, nodo: Nodo | None = None, categoria: s
     if revisar_uso and nodo is not None:
         az.por_usar.append((obj, nodo))
     return obj
+
+
+def olvidar_supuesto(az: Analizador, nombre: str) -> None:
+    """Quita un nombre que solo se supuso al usarlo antes de su declaración, para declararlo de verdad."""
+    previo = az.ambito.objetos.get(nombre)
+    if previo is not None and previo.supuesto:
+        del az.ambito.objetos[nombre]
 
 
 def texto_simbolo(obj: Objeto) -> str:
@@ -279,7 +290,9 @@ def identificador(az: Analizador, nombre: str, nodo: Nodo, usar: bool = True) ->
             az.simbolos.append(Simbolo(nombre=nombre, tipo="error", categoria="Sin declarar",
                                        ambito=az.ambito.ruta, linea=nodo.linea, error=True))
             # Se declara para no repetir el error en cada uso.
-            az.ambito.objetos.setdefault(nombre, Objeto(nombre, "var", T.INVALIDO, nodo.linea))
+            supuesto = Objeto(nombre, "var", T.INVALIDO, nodo.linea)
+            supuesto.supuesto = True
+            az.ambito.objetos.setdefault(nombre, supuesto)
         return None
     referir(az, obj)
     resolver_objeto(az, obj, nodo)
@@ -583,6 +596,8 @@ def struct_de(az: Analizador, campos: list[Nodo], nodo: Nodo) -> T.Struct:
             if isinstance(tipo, T.Puntero) and (isinstance(base.subyacente(), (T.Puntero, T.Interfaz))):
                 reportar(az, R_TIPOS, c, f"Un campo embebido no puede ser un puntero a '{base}'.",
                          "Embebe el tipo directamente o como puntero a un struct.", texto=c.dato)
+            if not isinstance(tipo, T.Puntero):
+                luego(az, lambda c=c, tipo=tipo: _embebido_puntero(az, c, tipo))
             if isinstance(base, T.ParamTipo):
                 reportar(az, R_TIPOS, c, f"Un campo embebido no puede ser un parámetro de tipo ('{base}').",
                          "Dale un nombre al campo: valor T.", texto=c.dato)
@@ -594,6 +609,13 @@ def struct_de(az: Analizador, campos: list[Nodo], nodo: Nodo) -> T.Struct:
         tag = next((h.dato for h in c.hijos if h.tipo == "Tag"), "")
         lista.append(T.Campo(c.dato, tipo, embebido, c.linea, C.valor_literal(tag)[1] if tag else ""))
     return T.Struct(lista)
+
+
+def _embebido_puntero(az: Analizador, campo: Nodo, tipo: T.Tipo) -> None:
+    """`type P *int; struct{ P }`: el tipo de un campo embebido no puede ser un puntero con nombre."""
+    if isinstance(tipo.subyacente(), T.Puntero):
+        reportar(az, R_TIPOS, campo, f"Un campo embebido no puede ser de tipo '{tipo}', que es un puntero.",
+                 "Dale un nombre al campo o embebe el tipo al que apunta.", texto=campo.dato)
 
 
 def _es_embebido(campo: Nodo, t_nodo: Nodo) -> bool:

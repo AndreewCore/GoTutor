@@ -492,7 +492,8 @@ def _expr_a_tparam(e: Nodo) -> tuple[str | None, Nodo | None]:
         return e.dato, None
     if e.tipo == "CallExpr" and e.dato and "." not in e.dato and len(e.hijos) == 1 and e.hijos[0].tipo != "Ellipsis":
         # `[P (int),]` se leyó como la llamada P(int).
-        return e.dato, _expr_a_tipo(e.hijos[0])
+        tipo = _expr_a_tipo(e.hijos[0])
+        return (e.dato, tipo) if tipo is not None else (None, None)
     if e.tipo == "BinaryExpr" and e.dato == "*" and e.hijos[0].tipo == "Ident":
         base = _expr_a_tipo(e.hijos[1])
         if base is not None:
@@ -603,6 +604,10 @@ def _hijos_firma(firma: dict) -> list[Nodo]:
         return list(params)
     if "tipo" in res:
         return [*params, Nodo("Results", "", res["linea"], [res["tipo"]])]
+    for r in res["lista"]:
+        if getattr(r.hijos[0], "variadico", False):
+            _error(r.linea, 1, "Un resultado no puede ser variádico (...T).",
+                   "Devuelve un slice: func f() []int.")
     lista = [r if r.dato else r.hijos[0] for r in res["lista"]]
     return [Nodo("Params", "", params[0].linea if params else res["linea"], params),
             Nodo("Results", "", res["linea"], lista)]
@@ -763,7 +768,11 @@ def _agrupar_parametros(elementos: list) -> list[Nodo]:
 def p_tipo(p):
     """tipo : tipo_sin_paren
             | PAREN_IZQ tipo PAREN_DER"""
-    p[0] = p[1] if len(p) == 2 else p[2]
+    if len(p) == 2:
+        p[0] = p[1]
+    else:
+        p[0] = p[2]
+        p[0].es_nombre = False  # `(x)` es un tipo: no puede nombrar un parámetro
 
 
 def p_tipo_sin_paren(p):

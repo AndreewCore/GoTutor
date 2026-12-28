@@ -528,7 +528,10 @@ class PruebasConformidad(_ConReglas):
 
     def test_range_sobre_un_entero(self):
         self.acepta("func f(i uint8) { for i = range 3 { _ = i } }", "func f(n int8) { for i := range n { var _ int8 = i } }")
+        self.acepta("func f(i any) { for i = range 3 { } }", "func f() { for _ = range 3 { } }")
         self.rechaza("Representación de constantes", "func f(i uint8) { for i = range 256 { _ = i } }",
+                     "func f() { for range 'a' << 40 { } }", "func f() { for _ = range 1 << 64 { } }",
+                     "func f(i any) { for i = range 1 << 64 { } }",
                      "func f() { for range 1 << 64 { } }")
         self.rechaza("Estructuras de control", "func f() { for range 10.0 { } }",
                      "type B bool\nfunc f() { for range func(yield func() B) { } { } }",
@@ -544,6 +547,35 @@ class PruebasConformidad(_ConReglas):
                     "func g() { ordena([]int{1}, c) }",
                     "func f[M ~map[K]V, K comparable, V any](M) {}\nfunc g[N map[K]V, K comparable, V any](n N) { f(n) }")
         self.rechaza("Asignación de tipo", "func f[T ~int](x T) {}\nvar g func(string) = f")
+
+    def test_restriccion_de_un_metodo_generico_que_usa_el_receptor(self):
+        base = "type G[F any] struct{ f F }\nfunc (G[F]) m[P *F](p P) {}\n"
+        self.acepta(base + "func g(i int) { G[int]{}.m(&i); G[int]{}.m[*int](&i) }",
+                    base + "func g[A any](x G[A]) { var a A; x.m(&a) }", base + "func (g G[F]) n() { g.m(&g.f) }")
+        self.rechaza("Genéricos", base + "var f = G[int]{}.m[*string]")
+
+    def test_campo_embebido_de_tipo_puntero(self):
+        self.rechaza("Declaraciones de tipo", "type P *int\ntype T struct{ P }", "type T struct{ P }\ntype P *int")
+        self.acepta("type P struct{}\ntype T struct{ *P }", "type P *int\ntype T struct{ p P }")
+
+    def test_fallthrough_en_el_ultimo_case_da_un_solo_error(self):
+        self.assertEqual(len(errores_sem(en_main("switch { case true: fallthrough }\nfmt.Println()"))), 1)
+
+    def test_funcion_sin_cuerpo(self):
+        self.acepta("func f(x int) int")
+        self.rechaza("Llamadas a funciones", "func f[T any](x T)", "func init()")
+
+    def test_usar_antes_de_declarar_da_un_solo_error(self):
+        for decl in ("y := 1", "var y = 1", "const y = 1"):
+            with self.subTest(decl):
+                self.assertEqual(len(errores_sem(en_main(f"fmt.Println(y)\n{decl}\n_ = y"))), 1)
+        self.assertEqual(len(errores_sem(en_main("x := x + 1\nfmt.Println(x)"))), 1)
+
+    def test_argumentos_de_tipo_explicitos_no_cambian(self):
+        base = "type S []int\nfunc f[A, B any](a A, b B) A { return a }\n"
+        self.acepta(base + "func g(x int) { var _ any = f[any](x, 1) }", base + "func g(s S) { var _ S = f[[]int](s, 1) }",
+                    base + "func g(s S) { h := f[[]int](s, 1); h = append(h, 1) }")
+        self.rechaza("Asignación de tipo", base + "type R []int\nfunc g(s S) { var _ R = f[S](s, 1) }")
 
     def test_genericos_que_no_terminan_de_desplegarse(self):
         self.rechaza("Selectores", "type G[P any] struct { *G[P] }\nfunc f(g G[int]) { g.nada() }",
@@ -567,6 +599,24 @@ class PruebasConformidad(_ConReglas):
         self.rechaza("Operaciones permitidas", "func f[T any](a, b T) bool { return a == b }")
         self.acepta("func f[T comparable](m map[T]int) {}", "func f[M ~map[K]V, K comparable, V any](m M) {}",
                     "func f[T comparable](a, b T) bool { return a == b }")
+
+    def test_switch_sobre_una_constante_o_un_parametro_de_tipo(self):
+        self.rechaza("Representación de constantes", "func f() { switch 1 << 64 { } }")
+        self.rechaza("Estructuras de control", "func f[T any](x, y T) { switch x { case y: } }")
+        self.acepta("func f[T comparable](x, y T) { switch x { case y: } }", "func f(s []int) { switch s { case nil: } }")
+
+    def test_string_en_append_y_copy_solo_con_byte(self):
+        self.acepta('func f(s []byte) { s = append(s, "abc"...); copy(s, "abc") }',
+                    'type L []byte\nfunc f(s L) { s = append(s, "abc"...); copy(s, "abc") }')
+        self.rechaza("Funciones integradas", 'type B byte\nfunc f(s []B) { copy(s, "abc") }')
+        self.assertNotEqual(errores_sem('type B byte\nfunc f(s []B) { _ = append(s, "abc"...) }\n'
+                                        + en_main("fmt.Println()")), [])
+
+    def test_import_con_punto_sin_usar(self):
+        for uso, esperados in (("", 1), ("func f() { Println() }", 0), ("type T struct{ Println int }", 1)):
+            with self.subTest(uso):
+                r = servicio.analizar(f'package main\nimport . "fmt"\n{uso}\nfunc main() {{}}\n', "main.go", escribir_logs=False)
+                self.assertEqual(len(r["fases"]["sem"]["errores"]), esperados)
 
     def test_nil_repetido_en_type_switch(self):
         self.rechaza("Estructuras de control", "func f(x any) { switch x.(type) { case nil: case nil: } }",

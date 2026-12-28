@@ -170,8 +170,7 @@ def _append(az, n, args, puntos, pista) -> E.Op:
         if v.modo == E.INVALIDO or not E.exigir_valor(az, v, N.R_INTEG, nodo=n):
             return E.Op(E.VALOR, s.tipo, nodo=n)
         # append([]byte, string...) es un caso especial (también con un parámetro ~string | ~[]byte).
-        if T.todos_cumplen(v.tipo, _bytes_o_string) and isinstance(sub.elem.subyacente(), T.Basico) \
-                and sub.elem.subyacente().canon == "uint8":
+        if T.todos_cumplen(v.tipo, _bytes_o_string) and T.identicos(sub.elem, T.BYTE):
             return E.Op(E.VALOR, s.tipo, nodo=n)
         E.argumentos(az, n, firma, args, "append", [s, v], True)
         return E.Op(E.VALOR, s.tipo, nodo=n)
@@ -184,8 +183,7 @@ def _bytes_o_string(sub: T.Tipo) -> bool:
     """string o []byte (lo que append y copy aceptan para un []byte)."""
     if isinstance(sub, T.Basico):
         return sub.clase == "string"
-    return isinstance(sub, T.Slice) and isinstance(sub.elem.subyacente(), T.Basico) \
-        and sub.elem.subyacente().canon == "uint8"
+    return isinstance(sub, T.Slice) and T.identicos(sub.elem, T.BYTE)
 
 
 def _make(az, n, args) -> E.Op:
@@ -278,7 +276,7 @@ def _copy(az, n, ops) -> E.Op:
     if not isinstance(ds, T.Slice):
         return _error(az, n, "copy", f"El destino de copy tiene que ser un slice, y es de tipo '{T.mostrar(dst.tipo)}'.",
                       "Escribe copy(destino, origen) con dos slices.")
-    if T.es_string(src.tipo) and isinstance(ds.elem.subyacente(), T.Basico) and ds.elem.subyacente().canon == "uint8":
+    if T.es_string(src.tipo) and T.identicos(ds.elem, T.BYTE):
         return E.Op(E.VALOR, T.INT, nodo=n)
     if not isinstance(ss, T.Slice):
         return _error(az, n, "copy", f"El origen de copy tiene que ser un slice, y es de tipo '{T.mostrar(src.tipo)}'.",

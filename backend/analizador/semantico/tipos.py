@@ -826,9 +826,16 @@ def sustituir(t: Tipo, mapa: dict) -> Tipo:
     if isinstance(t, Canal):
         return Canal(sustituir(t.elem, mapa), t.direccion)
     if isinstance(t, Firma):
+        propios = [p for p in (t.tparams or []) if p not in mapa]
+        if any(contiene_param(p.restriccion) for p in propios):
+            # func (G[F]) m[P *F](P): en G[int], P es otro parámetro, con la restricción *int.
+            nuevos = [ParamTipo(p.nombre) for p in propios]
+            mapa = {**mapa, **dict(zip(propios, nuevos))}
+            for p, nuevo in zip(propios, nuevos):
+                nuevo.restriccion = sustituir(p.restriccion, mapa)
+            propios = nuevos
         return Firma([Var(p.nombre, sustituir(p.tipo, mapa)) for p in t.params],
-                     [Var(r.nombre, sustituir(r.tipo, mapa)) for r in t.resultados], t.variadica,
-                     [p for p in (t.tparams or []) if p not in mapa])
+                     [Var(r.nombre, sustituir(r.tipo, mapa)) for r in t.resultados], t.variadica, propios)
     if isinstance(t, Struct):
         return Struct([Campo(c.nombre, sustituir(c.tipo, mapa), c.embebido, c.linea, c.tag) for c in t.campos])
     if isinstance(t, Interfaz):

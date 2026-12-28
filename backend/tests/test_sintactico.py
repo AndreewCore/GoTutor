@@ -849,6 +849,11 @@ class Conformidad(unittest.TestCase):
                        "type T [N * 2]int", "type T [f(1)]int")
         self.comprobar(False, "type T[2 | ~string] struct{}", "type T[a.b *struct{}] struct{}")
 
+    def test_parametros_que_no_son_nombres(self):
+        self.comprobar(True, "func f(x, y int) {}", "func f((int), (string)) {}")
+        self.comprobar(False, "func f((x), y int) {}", "type T[P(1), Q any] struct{}", "type F func() (...int)",
+                       "func f() (a int, b ...int) {}")
+
     def test_longitud_de_arreglo_sin_coma(self):
         self.comprobar(True, "func f(a [3]int, b G[int,]) {}")
         self.comprobar(False, "func f(a [3,]int) {}", "type T struct { a [3,]int }")

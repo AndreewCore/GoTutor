@@ -28,6 +28,10 @@ def cuerpo_declarado(az: N.Analizador, n: Nodo) -> None:
     if not isinstance(firma, T.Firma):
         firma = T.Firma([], [])
     if not any(h.tipo == "Block" for h in n.hijos):
+        # Sin cuerpo es una función escrita fuera de Go, que no puede ser genérica (spec §Function declarations).
+        if firma.tparams or (n.tipo == "FuncDecl" and n.dato in ("main", "init")):
+            reportar(az, N.R_LLAM, n, f"A la función '{n.dato}' le falta el cuerpo.",
+                     "Escribe el cuerpo entre llaves después de la firma.", texto=n.dato)
         return
     receptor = None
     if n.tipo == "MethodDecl":
@@ -376,6 +380,8 @@ def corta(az: N.Analizador, s: Nodo) -> None:
         vistos.add(d.dato)
     # Los valores se revisan antes de declarar: en `x := x + 1` la x de la derecha es la de afuera.
     tipos = _tipos_de_valores(az, s, destinos, valores)
+    for d in destinos:
+        N.olvidar_supuesto(az, d.dato)
     nuevas = [d for d in destinos if d.dato != "_" and d.dato not in az.ambito.objetos]
     if not nuevas:
         reportar(az, N.R_CORTA, s, "No hay variables nuevas a la izquierda de ':=': todas ya existen en este bloque.",
@@ -799,8 +805,7 @@ def _switch(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
     else:
         tag = E.valor(az, tag_nodo)
         if tag.modo != E.INVALIDO and E.exigir_valor(az, tag, N.R_CTRL, nodo=tag_nodo):
-            if not T.sin_tipo(tag.tipo) and not T.comparable(tag.tipo) and not T.admite_nil(tag.tipo) \
-                    and not T.contiene_param(tag.tipo):
+            if not T.sin_tipo(tag.tipo) and not T.comparable(tag.tipo) and not T.admite_nil(tag.tipo):
                 reportar(az, N.R_CTRL, tag_nodo, f"No se puede hacer switch sobre un valor de tipo '{tag.tipo}': "
                                                  "no se puede comparar con ==.",
                          "Haz el switch sobre un valor comparable (números, strings, punteros, structs comparables).")
@@ -810,8 +815,10 @@ def _switch(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
                     reportar(az, N.R_CTRL, tag_nodo, "No se puede hacer switch sobre nil.", "Usa una variable.")
                     tag = E.invalido(tag_nodo)
                 else:
-                    tag = E.Op(E.VALOR, T.por_defecto(tag.tipo), nodo=tag_nodo)
-
+                    tipo = T.por_defecto(tag.tipo)
+                    if tag.modo == E.CONST:
+                        E.asignar(az, tag, tipo, tag_nodo, "=", E.texto_expr(tag_nodo), valor_nodo=tag_nodo)
+                    tag = E.Op(E.VALOR, tipo, nodo=tag_nodo)
         else:
             tag = E.invalido(tag_nodo)
     _default_repetido(az, clausulas, "switch")
@@ -826,7 +833,7 @@ def _switch(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
                 _valor_case(az, v, tag, vistos)
         N.abrir(az, clausula.dato)
         ultima = i == len(clausulas) - 1
-        lista(az, cuerpo, fallthrough_final=not ultima)
+        lista(az, cuerpo, fallthrough_final=True)  # el del último case se reporta abajo
         reales = [c for c in cuerpo if c is not None and c.tipo != "Empty"]
         if ultima and reales and _es_fallthrough(reales[-1]):
             reportar(az, N.R_CTRL, reales[-1], "'fallthrough' no puede ir en el último case del switch.",
@@ -843,7 +850,7 @@ def _valor_case(az: N.Analizador, v: Nodo, tag: E.Op, vistos: dict) -> None:
         return
     if not E.exigir_valor(az, op, N.R_CTRL, nodo=v):
         return
-    if op.tipo is not T.SIN_TIPO_NIL and not T.comparable(tag.tipo) and not T.contiene_param(tag.tipo):
+    if op.tipo is not T.SIN_TIPO_NIL and not T.comparable(tag.tipo):
         reportar(az, N.R_CTRL, v, f"Un valor de tipo '{tag.tipo}' no es comparable: en el switch solo puede "
                                   "compararse con nil.",
                  "Haz el switch sobre un valor comparable con ==.")
@@ -1003,6 +1010,7 @@ def _for(az: N.Analizador, s: Nodo, etiqueta: str | None) -> None:
 def _range(az: N.Analizador, s: Nodo, clave: Nodo, valor_n: Nodo, coleccion: Nodo) -> None:
     """for k, v := range x: los tipos de k y v según lo que se recorre."""
     x = E.valor(az, coleccion)
+    sin_tipo = False
     variables = [v for v in (clave, valor_n) if v.tipo != "Empty"]
     tipos: list[T.Tipo] = [T.INVALIDO, T.INVALIDO]
     maximo = 2
@@ -1016,8 +1024,7 @@ def _range(az: N.Analizador, s: Nodo, clave: Nodo, valor_n: Nodo, coleccion: Nod
                      "Recorre un canal que pueda recibir.")
         else:
             tipos, maximo = resultado
-            if s.dato != "range =" and x.tipo is T.SIN_TIPO_INT:
-                E.asignar(az, x, T.INT, s, "=", E.texto_expr(coleccion), valor_nodo=coleccion)
+            sin_tipo = x.modo == E.CONST and x.tipo in (T.SIN_TIPO_INT, T.SIN_TIPO_RUNE)
     if len(variables) > maximo:
         reportar(az, N.R_CTRL, s, f"Este range da {maximo} valor(es) por vuelta, y se usan {len(variables)} variables.",
                  "Quita la variable que sobra.", texto="range")
@@ -1029,9 +1036,15 @@ def _range(az: N.Analizador, s: Nodo, clave: Nodo, valor_n: Nodo, coleccion: Nod
             d = destino(az, v, s)
             if d is not None and d.modo != E.INVALIDO and not T.invalido(t):
                 # `for i = range 3`: la constante sin tipo toma el tipo de la variable (spec §For range).
-                sin_tipo = v is clave and T.sin_tipo(x.tipo) and T.es_entero(d.tipo) and x.tipo is not T.SIN_TIPO_STRING
-                op = E.Op(x.modo, x.tipo, x.valor, coleccion) if sin_tipo else E.Op(E.VALOR, t, nodo=v)
+                contextual = v is clave and T.sin_tipo(x.tipo) and T.es_entero(d.tipo) \
+                    and x.tipo is not T.SIN_TIPO_STRING
+                op = E.Op(x.modo, x.tipo, x.valor, coleccion) if contextual else E.Op(E.VALOR, t, nodo=v)
                 E.asignar(az, op, d.tipo, s, "=", E.texto_expr(v))
+                sin_tipo = sin_tipo and not contextual
+    if sin_tipo:
+        # Sin una variable entera que le dé tipo, la constante toma el suyo por defecto y tiene que caber.
+        E.asignar(az, x, T.por_defecto(x.tipo), s, "=", E.texto_expr(coleccion), valor_nodo=coleccion)
+    if s.dato == "range =":
         return
     nombres = [v.dato for v in (clave, valor_n) if v.tipo == "Ident" and v.dato != "_"]
     if len(nombres) != len(set(nombres)):
