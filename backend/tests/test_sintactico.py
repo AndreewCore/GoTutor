@@ -828,6 +828,38 @@ class SintaxisRevisadaContraLaBiblioteca(_Casos):
         self.acepta("_ = chan struct{}(nil)", "_ = chan int(c)")
 
 
+class Conformidad(unittest.TestCase):
+    """Producciones que la auditoría de conformidad encontró incumplidas; cada caso se comprobó con go build."""
+
+    def comprobar(self, valido: bool, *declaraciones: str):
+        """Cada declaración de nivel superior es válida (o no) para el sintáctico."""
+        for d in declaraciones:
+            with self.subTest(d):
+                self.assertEqual(not errores("package p\n" + d + "\n"), valido)
+
+    def test_conversion_a_un_tipo_funcion_con_resultado(self):
+        self.comprobar(True, "var f = func() int(nil)", "var f = func(a int) (int, error)(nil)", "var f = (func())(nil)")
+
+    def test_expresion_de_metodo_sobre_un_tipo_literal(self):
+        self.comprobar(True, "var f = interface{ M() }.M", "var f = struct{ T }.M")
+
+    def test_primer_parametro_de_tipo_que_empieza_como_expresion(self):
+        self.comprobar(True, "type T[P (int),] struct{}", "type T[P *int | ~string] struct{}", "type T[P *struct{}] struct{}",
+                       "type T[P *struct{} | ~int | string, Q any] struct{}", "type T[P *int | []int,] struct{}",
+                       "type T [N * 2]int", "type T [f(1)]int")
+        self.comprobar(False, "type T[2 | ~string] struct{}", "type T[a.b *struct{}] struct{}")
+
+    def test_longitud_de_arreglo_sin_coma(self):
+        self.comprobar(True, "func f(a [3]int, b G[int,]) {}")
+        self.comprobar(False, "func f(a [3,]int) {}", "type T struct { a [3,]int }")
+
+    def test_separador_antes_de_una_clausula(self):
+        for forma in ("switch x {{ case 1: {0} case 2: }}", "select {{ case <-c: {0} default: }}",
+                      "switch x.(type) {{ case int: {0} default: }}"):
+            self.comprobar(True, *("func f() { " + forma.format(s) + " }" for s in ("", "g();", "return;", "{ };")))
+            self.comprobar(False, *("func f() { " + forma.format(s) + " }" for s in ("g()", "return", "{ }")))
+
+
 class Tablas(unittest.TestCase):
     def test_sin_conflictos_ni_avisos(self):
         # La gramática no debe tener conflictos sin resolver (ver el encabezado).

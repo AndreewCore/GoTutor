@@ -27,6 +27,7 @@ def _error(az: N.Analizador, n: Nodo, nombre: str, mensaje: str, sugerencia: str
 
 def llamar(az: N.Analizador, n: Nodo, nombre: str, args: list[Nodo], pista: T.Tipo | None) -> E.Op:
     """Revisa la llamada a la integrada `nombre` y devuelve su resultado."""
+    n.es_panic = nombre == "panic"  # para las sentencias terminantes: un panic redeclarado no cuenta
     minimo, maximo = _ARGUMENTOS[nombre]
     puntos = bool(args) and args[-1].tipo == "Ellipsis"
     if puntos and nombre != "append":
@@ -252,7 +253,9 @@ def _new(az, n, args) -> E.Op:
     """new(T) da *T; desde Go 1.26 también new(valor), que da un puntero a una copia."""
     op = E.evaluar(az, args[0])
     if op.modo == E.TIPO:
-        return E.Op(E.VALOR, T.Puntero(op.tipo), nodo=n) if not T.invalido(op.tipo) else E.invalido(n)
+        if T.invalido(E.instanciado(az, op.tipo, n)):
+            return E.invalido(n)
+        return E.Op(E.VALOR, T.Puntero(op.tipo), nodo=n)
     op = E.valor(az, args[0]) if op.modo in (E.PAQUETE, E.INTEGRADA) else op
     if op.modo == E.INVALIDO or not E.exigir_valor(az, op, N.R_INTEG, nodo=n):
         return E.invalido(n)
@@ -356,7 +359,13 @@ def _complex(az, n, ops) -> E.Op:
         return _error(az, n, "complex", f"complex recibe dos flotantes del mismo tipo, y recibe '{T.mostrar(r.tipo)}' "
                                         f"y '{T.mostrar(i.tipo)}'.",
                       "Usa float32 con float32 o float64 con float64.")
-    return E.Op(E.VALOR, _COMPLEJOS.get(r.tipo.subyacente().canon, T.COMPLEX128), nodo=n)
+    if isinstance(r.tipo, T.ParamTipo):
+        return _error(az, n, "complex", "complex no admite un valor cuyo tipo es un parámetro de tipo.",
+                      "Convierte las partes a float64: complex(float64(x), 0).")
+    resultado = _COMPLEJOS.get(r.tipo.subyacente().canon, T.COMPLEX128)
+    if r.modo == E.CONST and i.modo == E.CONST:
+        return E.Op(E.CONST, resultado, C.Complejo(r.valor, i.valor), n)
+    return E.Op(E.VALOR, resultado, nodo=n)
 
 
 def _parte(az, n, ops, nombre) -> E.Op:
@@ -370,7 +379,14 @@ def _parte(az, n, ops, nombre) -> E.Op:
     if not T.es_clase(c.tipo, "complex"):
         return _error(az, n, nombre, f"{nombre} recibe un número complejo, y se le pasó '{T.mostrar(c.tipo)}'.",
                       "Pasa un complex64 o complex128.")
-    return E.Op(E.VALOR, _PARTES.get(c.tipo.subyacente().canon, T.FLOAT64), nodo=n)
+    if isinstance(c.tipo, T.ParamTipo):
+        return _error(az, n, nombre, f"{nombre} no admite un valor cuyo tipo es un parámetro de tipo.",
+                      f"Conviértelo a complex128: {nombre}(complex128(x)).")
+    parte = _PARTES.get(c.tipo.subyacente().canon, T.FLOAT64)
+    if c.modo == E.CONST:
+        v = C.complejo(c.valor)
+        return E.Op(E.CONST, parte, v.real if nombre == "real" else v.imag, n)
+    return E.Op(E.VALOR, parte, nodo=n)
 
 
 def _real(az, n, ops) -> E.Op:

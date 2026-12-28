@@ -21,7 +21,8 @@ def revisar_restricciones(az: N.Analizador, n: Nodo, tparams: list[T.ParamTipo],
     mapa = dict(zip(tparams, targs))
     bien = True
     for p, a in zip(tparams, targs):
-        if T.invalido(a):
+        if T.invalido(N.tipo_usable(az, a, n)):
+            bien = bien and T.invalido(a)
             continue
         restriccion = T.sustituir(p.restriccion, mapa).subyacente()
         if not isinstance(restriccion, T.Interfaz):
@@ -48,7 +49,7 @@ def instanciar_funcion(az: N.Analizador, n: Nodo, f: E.Op, targs: list[T.Tipo]) 
     if len(targs) < len(firma.tparams):
         # Los que faltan se deducen de las restricciones (f2[byte] con B interface{ []A }) o al llamar.
         mapa = dict(zip(firma.tparams, targs))
-        _por_nucleo(firma.tparams, mapa)
+        _por_restricciones(firma.tparams, mapa)
         if any(p not in mapa for p in firma.tparams):
             op = E.Op(E.VALOR, firma, nodo=n, objeto=f.objeto)
             op.targs = targs
@@ -63,11 +64,12 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
             parciales: list[T.Tipo] | None) -> T.Firma | None:
     """Infiere los argumentos de tipo de una llamada a un genérico y revisa la llamada.
 
-    Primero con los argumentos que tienen tipo, después con los tipos por
-    defecto de las constantes sin tipo, y al final con las restricciones
-    de tipo núcleo (`S ~[]E` da E a partir de S).
+    Primero con los argumentos que tienen tipo y las restricciones (`S ~[]E`
+    da E a partir de S), después con los tipos por defecto de las constantes
+    sin tipo, y al final con las funciones genéricas que se pasan sin
+    instanciar (`slices.SortFunc(s, cmp.Compare)`).
     """
-    ops, puntos = E.ops_argumentos(az, args)
+    ops, puntos = E.ops_argumentos(az, args, firma, solo_funciones=True)
     if any(o.modo == E.INVALIDO for o in ops):
         return None
     mapa: dict = dict(zip(firma.tparams, parciales or []))
@@ -75,13 +77,16 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
     if params is None:
         E.argumentos(az, n, firma, args, nombre, ops, puntos)
         return None
-    sin_tipo = []
-    for o, p in zip(ops, params):
+    sin_tipo, genericas = [], []
+    for i, (o, p) in enumerate(zip(ops, params)):
         if o.modo == E.NOVALOR or isinstance(o.tipo, T.Tupla):
             E.exigir_valor(az, o, N.R_LLAM, nodo=n)
             return None
         if T.sin_tipo(o.tipo):
             sin_tipo.append((o, p))
+            continue
+        if isinstance(o.tipo, T.Firma) and o.tipo.tparams:
+            genericas.append((i, o, p))
             continue
         if not _unificar(p, o.tipo, mapa, firma.tparams):
             reportar(az, N.R_GEN, n, f"No se pueden inferir los tipos de '{nombre}': el argumento "
@@ -89,6 +94,7 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
                      "Revisa los tipos de los argumentos o escribe los tipos: f[int](...).",
                      texto=nombre.split("(")[0])
             return None
+    _por_restricciones(firma.tparams, mapa)
     # Las constantes sin tipo de un mismo parámetro dan el tipo por defecto de la "mayor"
     # (int < rune < float < complex): g(1, 2.5) infiere float64 (spec §Type inference).
     mayores: dict = {}
@@ -100,7 +106,14 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
                 mayores[p] = o.tipo
     for p, t in mayores.items():
         mapa[p] = T.por_defecto(t)
-    _por_nucleo(firma.tparams, mapa)
+    _por_restricciones(firma.tparams, mapa)
+    for i, o, p in genericas:
+        # La función genérica toma sus tipos del parámetro, con lo que ya se sabe de los demás.
+        esperado = T.sustituir(p, mapa).subyacente()
+        instancia = inferir_de_tipo(o.tipo, esperado, o.targs) if isinstance(esperado, T.Firma) else None
+        if instancia is not None and _unificar(p, instancia, mapa, firma.tparams):
+            ops[i] = E.Op(o.modo, instancia, nodo=o.nodo)
+    _por_restricciones(firma.tparams, mapa)
     faltan = [p.nombre for p in firma.tparams if p not in mapa]
     if faltan:
         reportar(az, N.R_GEN, n, f"No se puede inferir {', '.join(faltan)} en la llamada a '{nombre}'.",
@@ -115,14 +128,23 @@ def inferir(az: N.Analizador, n: Nodo, firma: T.Firma, args: list[Nodo], nombre:
     return instancia
 
 
-def inferir_de_tipo(generica: T.Firma, destino: T.Firma) -> T.Firma | None:
-    """Instancia una función genérica a partir del tipo de función al que se asigna (var f func(int) int = g)."""
-    mapa: dict = {}
+def inferir_de_tipo(generica: T.Firma, destino: T.Firma, parciales: list[T.Tipo] | None = None) -> T.Firma | None:
+    """Instancia una función genérica a partir del tipo de función al que se asigna (var f func(int) int = g).
+
+    None si no encaja, si falta algún tipo o si uno no cumple su restricción.
+    """
+    mapa: dict = dict(zip(generica.tparams, parciales or []))
     if not _unificar(T.Firma(generica.params, generica.resultados, generica.variadica), destino, mapa,
                      generica.tparams):
         return None
+    _por_restricciones(generica.tparams, mapa)
     if any(p not in mapa for p in generica.tparams):
         return None
+    for p in generica.tparams:
+        restriccion = T.sustituir(p.restriccion, mapa).subyacente()
+        if isinstance(restriccion, T.Interfaz) \
+                and T.falta_para_implementar(mapa[p], restriccion, _firma_de_metodo) is not None:
+            return None
     return T.sustituir(generica, mapa)
 
 
@@ -137,30 +159,56 @@ def _params_para(firma: T.Firma, cantidad: int, puntos: bool) -> list[T.Tipo] | 
     return tipos if cantidad == len(tipos) else None
 
 
-def _unificar(x: T.Tipo, y: T.Tipo, mapa: dict, tparams: list[T.ParamTipo]) -> bool:
+def _preferido(previo: T.Tipo, y: T.Tipo) -> T.Tipo | None:
+    """El tipo que se queda un parámetro que ya valía `previo` y recibe `y`, o None si no encajan.
+
+    Unificación inexacta (spec §Type unification): el tipo con nombre gana a
+    su subyacente, y un canal con dirección, al bidireccional.
+    """
+    if T.identicos(previo, y):
+        return previo
+    ps, ys = previo.subyacente(), y.subyacente()
+    canales = (isinstance(ps, T.Canal) and isinstance(ys, T.Canal) and T.identicos(ps.elem, ys.elem)
+               and T.Canal.AMBOS in (ps.direccion, ys.direccion))
+    nombrados = T.es_nombrado(previo), T.es_nombrado(y)
+    if all(nombrados) or not (canales or T.identicos(ps, ys)):
+        return None
+    if any(nombrados):
+        return previo if nombrados[0] else y
+    return y if ps.direccion == T.Canal.AMBOS else previo
+
+
+# Un genérico que se nombra dentro de sí mismo (type F[T any] func(func(F[T]))) no termina de desplegarse.
+_MAX_UNIFICAR = 60
+
+
+def _unificar(x: T.Tipo, y: T.Tipo, mapa: dict, tparams: list[T.ParamTipo], profundidad: int = 0) -> bool:
     """Hace coincidir el patrón `x` (con parámetros de tipo) con el tipo `y`, llenando `mapa`."""
+    if profundidad > _MAX_UNIFICAR:
+        return False
     if isinstance(x, T.ParamTipo) and x in tparams:
         if x in mapa:
-            previo = mapa[x]
-            if T.identicos(previo, y):
-                return True
-            # Un tipo con nombre y su subyacente unifican de forma inexacta (se queda el con nombre).
-            if T.identicos(previo.subyacente(), y.subyacente()):
-                if T.es_nombrado(y) and not T.es_nombrado(previo):
-                    mapa[x] = y
-                return True
-            return False
+            preferido = _preferido(mapa[x], y)
+            if preferido is None:
+                return False
+            mapa[x] = preferido
+            return True
         mapa[x] = y
         return True
+    if isinstance(x, T.ParamTipo):
+        return T.identicos(x, y)  # un parámetro de la función que llama: es un tipo cualquiera
+    if profundidad == 0 and isinstance(x.subyacente(), T.Interfaz):
+        # Un parámetro I[T] recibe cualquier tipo con los métodos de I: sus firmas dan T.
+        return _unificar_metodos(x.subyacente(), y, mapa, tparams, profundidad)
     if not T.contiene_param(x):
         return True  # lo revisa la asignabilidad después
     if isinstance(x, T.Nombrado):
         if isinstance(y, T.Nombrado) and x.base() is y.base():
-            return all(_unificar(a, b, mapa, tparams) for a, b in zip(x.targs, y.targs))
+            return all(_unificar(a, b, mapa, tparams, profundidad + 1) for a, b in zip(x.targs, y.targs))
         if isinstance(y, T.Nombrado):
             return False
         # Unificación inexacta: un genérico con nombre contra un tipo sin nombre usa su subyacente.
-        return _unificar(x.subyacente(), y, mapa, tparams)
+        return _unificar(x.subyacente(), y, mapa, tparams, profundidad + 1)
     if isinstance(y, T.ParamTipo):
         y = T.nucleo(y)
         if y is None:
@@ -168,43 +216,72 @@ def _unificar(x: T.Tipo, y: T.Tipo, mapa: dict, tparams: list[T.ParamTipo]) -> b
     if isinstance(y, T.Nombrado):
         y = y.subyacente()
     if isinstance(x, T.Puntero) and isinstance(y, T.Puntero):
-        return _unificar(x.base, y.base, mapa, tparams)
+        return _unificar(x.base, y.base, mapa, tparams, profundidad + 1)
     if isinstance(x, T.Slice) and isinstance(y, T.Slice):
-        return _unificar(x.elem, y.elem, mapa, tparams)
+        return _unificar(x.elem, y.elem, mapa, tparams, profundidad + 1)
     if isinstance(x, T.Arreglo) and isinstance(y, T.Arreglo):
-        return _unificar(x.elem, y.elem, mapa, tparams)
+        return _unificar(x.elem, y.elem, mapa, tparams, profundidad + 1)
     if isinstance(x, T.Map) and isinstance(y, T.Map):
-        return _unificar(x.clave, y.clave, mapa, tparams) and _unificar(x.valor, y.valor, mapa, tparams)
+        return _unificar(x.clave, y.clave, mapa, tparams, profundidad + 1) and _unificar(x.valor, y.valor, mapa, tparams, profundidad + 1)
     if isinstance(x, T.Canal) and isinstance(y, T.Canal):
-        return _unificar(x.elem, y.elem, mapa, tparams)
+        return _unificar(x.elem, y.elem, mapa, tparams, profundidad + 1)
     if isinstance(x, T.Firma) and isinstance(y, T.Firma):
         if len(x.params) != len(y.params) or len(x.resultados) != len(y.resultados):
             return False
-        return all(_unificar(a.tipo, b.tipo, mapa, tparams) for a, b in zip(x.params + x.resultados,
+        return all(_unificar(a.tipo, b.tipo, mapa, tparams, profundidad + 1) for a, b in zip(x.params + x.resultados,
                                                                            y.params + y.resultados))
     if isinstance(x, T.Struct) and isinstance(y, T.Struct) and len(x.campos) == len(y.campos):
-        return all(_unificar(a.tipo, b.tipo, mapa, tparams) for a, b in zip(x.campos, y.campos))
+        return all(_unificar(a.tipo, b.tipo, mapa, tparams, profundidad + 1) for a, b in zip(x.campos, y.campos))
     return False
 
 
-def _por_nucleo(tparams: list[T.ParamTipo], mapa: dict) -> None:
-    """Inferencia por restricciones: si P ya se conoce y su restricción es ~[]E, se deduce E."""
+def _unificar_metodos(interfaz: T.Interfaz, y: T.Tipo, mapa: dict, tparams: list[T.ParamTipo],
+                      profundidad: int = 0) -> bool:
+    """Unifica cada método de `interfaz` con el del mismo nombre de `y`; si falta uno, lo dice la asignabilidad."""
+    for nombre, firma in interfaz.metodos_todos().items():
+        m = T.buscar_miembro(y, nombre, _firma_de_metodo)
+        if m is not None and m.clase == "metodo" and isinstance(m.tipo, T.Firma) \
+                and not _unificar(firma, m.tipo, mapa, tparams, profundidad + 1):
+            return False
+    return True
+
+
+def _comun(terminos: list[T.Termino] | None) -> T.Tipo | None:
+    """Tipo con el que unificar una restricción: su único término, o el canal que resume a varios (chan T | <-chan T)."""
+    if not terminos:
+        return None
+    if len(terminos) == 1:
+        return terminos[0].tipo.subyacente() if terminos[0].tilde else terminos[0].tipo
+    subs = [t.tipo.subyacente() for t in terminos]
+    if all(isinstance(s, T.Canal) and T.identicos(s.elem, subs[0].elem) for s in subs):
+        return subs[0]
+    return None
+
+
+def _por_restricciones(tparams: list[T.ParamTipo], mapa: dict) -> None:
+    """Inferencia por restricciones (spec §Type inference), en los dos sentidos.
+
+    Si P ya se conoce y su restricción es ~[]E o tiene un método M(E), se
+    deduce E; si la restricción es un solo tipo sin ~, ese tipo es P.
+    """
     cambio = True
     while cambio:
         cambio = False
         for p in tparams:
-            terminos = p.interfaz().terminos()
-            if not terminos or len(terminos) != 1:
-                continue
-            patron = terminos[0].tipo
+            interfaz = p.interfaz()
+            terminos = interfaz.terminos()
+            unico = terminos[0] if terminos and len(terminos) == 1 else None
+            antes = len(mapa)
             if p in mapa:
-                antes = len(mapa)
-                objetivo = mapa[p].subyacente() if terminos[0].tilde else mapa[p]
-                _unificar(patron if not terminos[0].tilde else patron.subyacente(), objetivo, mapa, tparams)
-                cambio = cambio or len(mapa) != antes
-            elif not terminos[0].tilde and all(q in mapa for q in tparams if _menciona(patron, q)):
-                mapa[p] = T.sustituir(patron, mapa)
-                cambio = True
+                comun = _comun(terminos)
+                if comun is not None and T.nucleo(mapa[p]) is not None:
+                    _unificar(comun, T.nucleo(mapa[p]) if len(terminos) > 1 or unico.tilde else mapa[p], mapa, tparams)
+                if interfaz.metodos_todos():
+                    _unificar_metodos(interfaz, mapa[p], mapa, tparams)
+            elif unico is not None and not unico.tilde \
+                    and all(q in mapa for q in tparams if _menciona(unico.tipo, q)):
+                mapa[p] = T.sustituir(unico.tipo, mapa)
+            cambio = cambio or len(mapa) != antes
 
 
 def _menciona(t: T.Tipo, p: T.ParamTipo) -> bool:
@@ -223,4 +300,6 @@ def _menciona(t: T.Tipo, p: T.ParamTipo) -> bool:
         return any(_menciona(v.tipo, p) for v in t.params + t.resultados)
     if isinstance(t, T.Struct):
         return any(_menciona(c.tipo, p) for c in t.campos)
+    if isinstance(t, T.Interfaz):
+        return any(_menciona(f, p) for f in t.metodos.values())
     return False

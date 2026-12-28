@@ -497,6 +497,117 @@ func main() {
 }""")
 
 
+class PruebasConformidad(_ConReglas):
+    """Reglas de la especificación que la auditoría de conformidad encontró incumplidas; cada caso se comprobó con go build."""
+
+    def acepta(self, *programas: str):
+        """Cada programa (declaraciones de nivel superior) pasa sin errores."""
+        for cuerpo in programas:
+            with self.subTest(cuerpo):
+                self.assertSinErrores(cuerpo + "\n" + en_main("fmt.Println()"))
+
+    def rechaza(self, regla: str, *programas: str):
+        """Cada programa da un error de `regla`."""
+        for cuerpo in programas:
+            with self.subTest(cuerpo):
+                self.assertRegla(cuerpo + "\n" + en_main("fmt.Println()"), regla)
+
+    def test_ciclos_de_inicializacion_por_funciones(self):
+        self.rechaza("Inicialización", "var x = f()\nfunc f() int { return x }",
+                     "var x = f()\nfunc f() int { return g() }\nfunc g() int { return x }",
+                     "type T int\nfunc (T) m() int { return x }\nvar x = T(0).m()",
+                     "var x = T.m\ntype T int\nfunc (T) m() { _ = x }",
+                     "var x = func() int { return f() }()\nfunc f() int { return x }")
+        self.acepta("func f() int { return g() }\nfunc g() int { return f() }", "var a, b = 1, a",
+                    "var x int\nfunc f() int { return x }\nvar y = f()")
+
+    def test_complejos_constantes_con_tipo(self):
+        self.acepta("const z = complex(float32(1), float32(2))\nconst r float32 = real(z)\nconst i float32 = imag(z)")
+        self.rechaza("Funciones integradas", "func f[P ~complex128](x P) { _ = real(x) }",
+                     "func f[P ~float64](x P) { _ = complex(x, 0) }")
+
+    def test_range_sobre_un_entero(self):
+        self.acepta("func f(i uint8) { for i = range 3 { _ = i } }", "func f(n int8) { for i := range n { var _ int8 = i } }")
+        self.rechaza("Representación de constantes", "func f(i uint8) { for i = range 256 { _ = i } }",
+                     "func f() { for range 1 << 64 { } }")
+        self.rechaza("Estructuras de control", "func f() { for range 10.0 { } }",
+                     "type B bool\nfunc f() { for range func(yield func() B) { } { } }",
+                     "func f(it func(func(...int) bool)) { for range it { } }")
+
+    def test_inferencia_por_restricciones(self):
+        self.acepta("func f[T int8](x T) {}\nfunc g() { f(1) }",
+                    "func f[S ~[]E, E any](s S) E { return s[0] }\ntype L []int\nvar x int = f(L{1})",
+                    "func f[T any](x interface{ m() T }) T { return x.m() }\ntype S struct{}\n"
+                    "func (S) m() int { return 0 }\nvar x int = f(S{})",
+                    "func f[T any](a, b T) T { return a }\nfunc g(a chan int, b <-chan int) { var _ <-chan int = f(a, b) }",
+                    "func ordena[E any](s []E, cmp func(a, b E) int) {}\nfunc c[T any](a, b T) int { return 0 }\n"
+                    "func g() { ordena([]int{1}, c) }",
+                    "func f[M ~map[K]V, K comparable, V any](M) {}\nfunc g[N map[K]V, K comparable, V any](n N) { f(n) }")
+        self.rechaza("Asignación de tipo", "func f[T ~int](x T) {}\nvar g func(string) = f")
+
+    def test_genericos_que_no_terminan_de_desplegarse(self):
+        self.rechaza("Selectores", "type G[P any] struct { *G[P] }\nfunc f(g G[int]) { g.nada() }",
+                     "type G[P any] struct { *G[*P] }\nfunc f(g G[int]) { g.nada() }")
+        self.rechaza("Declaraciones de tipo", "type A[P any] struct { a A[*P] }", "type N[P any] M[P]\ntype M[P any] N[P]",
+                     "type B[T any] interface { B[*T] }", "type I interface { I }", "type A = *A")
+        self.rechaza("Genéricos", "type F[T any] func(func(F[T]))\nfunc f(F[int]) {}\nfunc g[T any](F[T]) {}\n"
+                                  "func h() { g(f) }")
+        self.acepta("type a = func(c)\ntype c struct{ a }", "type N[P any] *M[P]\ntype M[P any] *N[P]",
+                    "type L[T any] struct { sig *L[T]; v T }")
+
+    def test_metodos_promovidos_con_receptor_puntero(self):
+        base = "type A int\nfunc (*A) M() {}\n"
+        self.rechaza("Interfaces", base + "type B struct{ A }\nvar _ interface{ M() } = B{}")
+        self.acepta(base + "type B struct{ A }\nvar _ interface{ M() } = &B{}",
+                    base + "type B struct{ *A }\nvar _ interface{ M() } = B{}")
+
+    def test_clave_de_map_y_comparacion_genericas(self):
+        self.rechaza("Declaraciones de tipo", "func f[T any](m map[T]int) {}", "type M map[M]int",
+                     "type T struct{ f func() }\nvar m map[T]int")
+        self.rechaza("Operaciones permitidas", "func f[T any](a, b T) bool { return a == b }")
+        self.acepta("func f[T comparable](m map[T]int) {}", "func f[M ~map[K]V, K comparable, V any](m M) {}",
+                    "func f[T comparable](a, b T) bool { return a == b }")
+
+    def test_nil_repetido_en_type_switch(self):
+        self.rechaza("Estructuras de control", "func f(x any) { switch x.(type) { case nil: case nil: } }",
+                     "func f(x any) { switch x.(type) { case (nil), int, nil: } }")
+        self.acepta("func f(x any) { switch x.(type) { case ((nil)), int: } }")
+
+    def test_panic_redeclarado_no_termina(self):
+        self.rechaza("Sentencias terminantes", "func f() int { { panic := func(int) {}; panic(1) } }")
+        self.acepta('func f() int { panic("x") }', "func f() int { (panic(0)) }",
+                    "func f() int { { panic := 1; _ = panic }; panic(0) }")
+
+    def test_canales_de_un_parametro_de_tipo(self):
+        self.acepta("func f[C chan int | <-chan int](c C) int { return <-c }",
+                    "func f[C chan int | chan<- int](c C) { c <- 1 }")
+        self.rechaza("Canales", "func f[C chan int | <-chan int](c C) { c <- 1 }",
+                     "func f[C chan int | chan string](c C) { <-c }")
+
+    def test_terminos_de_una_union(self):
+        self.rechaza("Genéricos", "type C interface{ int | ~int }", "type E interface{ m() }\ntype C interface{ int | E }",
+                     "func f[A any, B A]() {}", "func f[A any, B interface{ int | A }]() {}", "type C interface{ ~any }",
+                     "type C interface{ ~int }\nvar x []C", "type C interface{ ~int }\nvar x = C(1)")
+        self.acepta("type C interface{ ~int | ~string }\nfunc f[T C](x T) {}")
+
+    def test_selector_ambiguo_y_campos_de_un_parametro_de_tipo(self):
+        self.rechaza("Selectores", "type A struct{ x int }\ntype B struct{ A }\ntype C struct{ A }\n"
+                                   "type D struct { B; C }\nvar y = D{}.x",
+                     "type S struct{ f int }\nfunc g[P S](p P) { _ = p.f }")
+
+    def test_nil_solo_con_igualdad(self):
+        self.rechaza("Operaciones permitidas", "var s []int\nvar b = s < nil")
+
+    def test_receptores_genericos(self):
+        self.rechaza("Genéricos", "type T[P any] struct{}\nfunc (t T[[]int]) m() {}")
+        self.rechaza("Métodos", "type T[P any] struct{}\ntype A = T[int]\nfunc (A) m() {}")
+
+    def test_campo_promovido_y_su_struct_en_el_mismo_literal(self):
+        base = "type C struct{ x, y int }\ntype B struct{ C }\n"
+        self.acepta(base + "var b = B{x: 1, y: 2}")
+        self.rechaza("Literales compuestos", base + "var b = B{C: C{}, x: 1}")
+
+
 class PruebasLimitesConstantes(_ConReglas):
     """Constantes enormes, strings como bytes y len constante; el resultado esperado es el del compilador de Go."""
 

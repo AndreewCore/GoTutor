@@ -276,10 +276,12 @@ class Interfaz(Tipo):
         self._completa = None
         self.implicita = False  # `[T ~int]`: restricción sin interface{}
 
-    def _completar(self):
+    def _completar(self, _profundidad: int = 0):
         """Junta los métodos y términos propios con los de las interfaces embebidas."""
         if self._completa is not None:
             return self._completa
+        if _profundidad > _MAX_PROFUNDIDAD:
+            return {}, None, False  # crece sin fin (interface{ B[*T] } dentro de B): se reporta al declararlo
         self._completa = ({}, None, False)  # corta ciclos (interface que se embebe a sí misma)
         metodos = dict(self.metodos)
         terminos: list[Termino] | None = None
@@ -293,7 +295,7 @@ class Interfaz(Tipo):
         for e in self.embebidos:
             sub = e.subyacente()
             if isinstance(sub, Interfaz):
-                m, t, c = sub._completar()
+                m, t, c = sub._completar(_profundidad + 1)
                 for nombre, firma in m.items():
                     metodos.setdefault(nombre, firma)
                 if t is not None:
@@ -426,6 +428,7 @@ class Nombrado(Tipo):
         self.tparams: list[ParamTipo] = []
         self.targs: list[Tipo] = []
         self.origen: Nombrado | None = None
+        self.desplegando = 0  # instancias de este genérico cuyo subyacente se está calculando
         self.resolver = None  # se llama para resolver el subyacente de un tipo declarado después
 
     def subyacente(self) -> Tipo:
@@ -434,10 +437,26 @@ class Nombrado(Tipo):
             resolver, self.resolver = self.resolver, None
             resolver()
         if self._sub is None and self.origen is not None:
+            if self.origen.desplegando > _MAX_PROFUNDIDAD:
+                return INVALIDO  # type N[P any] M[P]; type M[P any] N[P]: no termina, se reporta al declararlo
+            self.origen.desplegando += 1
+            try:
+                return self._subyacente_instancia()
+            finally:
+                self.origen.desplegando -= 1
+        return self._final()
+
+    def _subyacente_instancia(self) -> Tipo:
+        """Subyacente de `Lista[int]`: el del genérico con sus parámetros sustituidos."""
+        if self._sub is None:
             sub_origen = self.origen.subyacente()
             if self.origen._sub is None:
                 return INVALIDO  # el genérico se está resolviendo: se calcula en el próximo pedido
             self._sub = sustituir(sub_origen, dict(zip(self.origen.tparams, self.targs)))
+        return self._final()
+
+    def _final(self) -> Tipo:
+        """Sigue la cadena de tipos con nombre hasta uno literal o básico."""
         if self._sub is None:
             return INVALIDO
         sub = self._sub
@@ -568,15 +587,24 @@ def todos_cumplen(t: Tipo, prueba) -> bool:
 
 
 def nucleo(t: Tipo) -> Tipo | None:
-    """Tipo núcleo (spec §Core types): el subyacente, o el común a todo el conjunto de un parámetro de tipo."""
+    """El subyacente, o el común a todo el conjunto de tipos de un parámetro de tipo.
+
+    Varios canales con el mismo elemento se resumen en uno que solo puede lo
+    que pueden todos: `chan int | <-chan int` recibe pero no envía (spec
+    §Send statements, §Receive operator).
+    """
     if not isinstance(t, ParamTipo):
         return t.subyacente()
     terminos = t.interfaz().terminos()
     if not terminos:
         return None
     primero = terminos[0].tipo.subyacente()
-    if all(identicos(x.tipo.subyacente(), primero) for x in terminos[1:]):
+    subs = [x.tipo.subyacente() for x in terminos]
+    if all(identicos(s, primero) for s in subs[1:]):
         return primero
+    if all(isinstance(s, Canal) and identicos(s.elem, primero.elem) for s in subs):
+        direcciones = {s.direccion for s in subs} - {Canal.AMBOS}
+        return Canal(primero.elem, direcciones.pop()) if len(direcciones) == 1 else None
     return None
 
 
@@ -653,6 +681,10 @@ def admite_nil(t: Tipo) -> bool:
 # Campos y métodos (spec §Selectors, §Method sets)
 # ---------------------------------------------------------------------------
 
+# Niveles de campos embebidos que se recorren como mucho.
+_MAX_PROFUNDIDAD = 40
+
+
 @dataclass
 class Miembro:
     """Resultado de buscar `x.nombre`: un campo o un método.
@@ -688,20 +720,21 @@ def buscar_miembro(t: Tipo, nombre: str, obtener_firma) -> Miembro | None:
         firma = t.interfaz().metodos_todos().get(nombre)
         if firma is not None:
             return Miembro("metodo", firma, de_interfaz=True)
-        n = nucleo(t)
-        if n is None:
-            return None
-        t = n
+        # Los campos no: x.f no vale aunque todos los tipos del conjunto tengan el campo f.
+        return None
     nivel = [(t, indirecto, [])]
-    vistos: set[int] = set()
+    vistos: list[Nombrado] = []
     while nivel:
         encontrados: list[Miembro] = []
         siguiente = []
-        for actual, ind, ruta in nivel:
+        # Cada instancia de un genérico es un objeto nuevo: se comparan por identidad de tipos, y la
+        # profundidad se acota por si crecen sin fin (type G[P any] struct{ *G[*P] }).
+        previos = len(vistos)
+        for actual, ind, ruta in nivel if len(nivel[0][2]) < _MAX_PROFUNDIDAD else []:
             if isinstance(actual, Nombrado):
-                if id(actual) in vistos:
+                if any(identicos(actual, v) for v in vistos[:previos]):
                     continue
-                vistos.add(id(actual))
+                vistos.append(actual)
                 obj = None if solo_campos else actual.metodo(nombre)
                 if obj is not None:
                     firma = obtener_firma(obj, actual)
@@ -743,15 +776,16 @@ def falta_para_implementar(t: Tipo, i: Interfaz, obtener_firma) -> str | None:
             return f"le falta el método {nombre}"
         if m.ambiguo:
             return f"el método {nombre} es ambiguo"
-        if (m.receptor_puntero and not m.indirecto and not isinstance(t, Puntero)
-                and not m.ruta):
+        if m.receptor_puntero and not m.indirecto and not isinstance(t, Puntero):
             return f"el método {nombre} tiene receptor puntero (*{t}): usa &valor"
+        if m.tipo is not None and m.tipo.tparams:
+            return f"el método {nombre} es genérico y el de la interfaz no"
         if m.tipo is not None and not identicos(m.tipo, esperada) and not _con_invalido(m.tipo):
             return f"el método {nombre} tiene la firma {m.tipo}, pero se espera {esperada}"
     terminos = i.terminos()
     if terminos is not None:
         candidatos = terminos_de(t)
-        if candidatos is None or not candidatos or not all(
+        if candidatos is None or not all(
                 any(_en_termino(c.tipo, x) for x in terminos) for c in candidatos):
             return f"{t} no está en {' | '.join(str(x) for x in terminos)}"
     if i.comparable() and not comparable(t):
@@ -862,4 +896,6 @@ def contiene_param(t: Tipo, vistos=None) -> bool:
         hijos = [c.tipo for c in t.campos]
     elif isinstance(t, Tupla):
         hijos = t.tipos
+    elif isinstance(t, Interfaz):
+        hijos = [*t.metodos.values(), *t.embebidos, *(x.tipo for u in t.uniones for x in u)]
     return any(contiene_param(h, vistos) for h in hijos)
