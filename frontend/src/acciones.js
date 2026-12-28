@@ -5,6 +5,7 @@ import * as almacenLocal from './datos/almacen-local.js';
 import {cerrarSesion, iniciarSesion} from './auth.js';
 import {renderBar} from './barra.js';
 import {findExample} from './datos/ejemplos.js';
+import {buscarSeccion, programa} from './datos/especificacion.js';
 import {activeFile, isMulti, persistDraft, setDraft, starterFiles, st, ui} from './estado.js';
 import {closeModal, modalAction, notImplToast, openModal, toast} from './interfaz.js';
 import {route} from './router.js';
@@ -233,6 +234,7 @@ document.addEventListener('click', ev => {
     case 'analyze': ejecutarAnalisis(); break;
     case 'save': openSaveModal(); break;
     case 'open-ex': { const ex = findExample(a.dataset.id); loadIntoLibre({files:[{name:'main.go', code:ex.code}], exampleId:ex.id}, {analizar:true}); break; }
+    case 'open-doc': { const p = buscarSeccion(a.dataset.id).puntos[+a.dataset.i]; loadIntoLibre({files:[{name:'main.go', code:programa(p, a.dataset.clase)}]}, {analizar:true}); break; }
     case 'open-blank': loadIntoLibre({files:starterFiles()}); break;
     case 'open-saved': { const s = G.buscar(a.dataset.id); loadIntoLibre({files:cloneFiles(s.files), active:ui.nbFile, savedId:s.id}); break; }
     case 'upload': $('#upfile').click(); break;

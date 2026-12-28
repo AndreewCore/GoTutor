@@ -6,13 +6,16 @@
  */
 import {esc} from './util.js';
 
-const KW = new Set(['package','import','func','var','const','return','if','else','for','range','type','struct','break','continue']);
-const TYPES = new Set(['int','string','bool','float64','byte','rune']);
+const KW = new Set(['break','case','chan','const','continue','default','defer','else','fallthrough','for','func','go','goto','if','import',
+  'interface','map','package','range','return','select','struct','switch','type','var']);
+const TYPES = new Set(['any','bool','byte','comparable','complex64','complex128','error','float32','float64','int','int8','int16','int32','int64',
+  'rune','string','uint','uint8','uint16','uint32','uint64','uintptr']);
 const RULES = [
-  ['NL', /^\n/], ['WS', /^[ \t]+/], ['COMMENT', /^\/\/[^\n]*/],
-  ['STRING_LIT', /^"[^"\n]*"/], ['BAD_STR', /^"[^"\n]*/],
-  ['FLOAT_LIT', /^\d+\.\d+/], ['INT_LIT', /^\d+/], ['ID', /^[A-Za-z_]\w*/],
-  ['OP', /^(:=|\+\+|--|==|!=|<=|>=|&&|\|\||[+\-*\/%<>=!.,;:(){}\[\]])/], ['ILLEGAL', /^[^\n]/]
+  ['NL', /^\n/], ['WS', /^[ \t]+/], ['COMMENT', /^(\/\/[^\n]*|\/\*[\s\S]*?\*\/)/],
+  ['STRING_LIT', /^("(\\.|[^"\\\n])*"|`[^`]*`|'(\\.[^'\n]*|[^'\\\n])')/u], ['BAD_STR', /^["'][^\n]*/],
+  ['FLOAT_LIT', /^(0[xX][\da-fA-F_.]+[pP][+-]?\d+|\d[\d_]*(\.[\d_]*([eE][+-]?\d+)?|[eE][+-]?\d+)|\.\d[\d_]*([eE][+-]?\d+)?)i?/],
+  ['INT_LIT', /^(0[xXbBoO][\da-fA-F_]+|\d[\d_]*)i?/], ['ID', /^[\p{L}_][\p{L}\p{Nd}_]*/u],
+  ['OP', /^(:=|\+\+|--|==|!=|<=|>=|&&|\|\||[+\-*\/%<>=!.,;:(){}\[\]&|^~])/], ['ILLEGAL', /^[^\n]/u]
 ];
 
 /** Divide el código en piezas con línea y columna (1-based). */
@@ -29,8 +32,12 @@ export function lex(src) {
       else if (TYPES.has(v)) type = 'TYPE';
       else if (v === 'true' || v === 'false') type = 'BOOL_LIT';
     } else if (type === 'BAD_STR') type = 'ILLEGAL';
-    out.push({type, v, line, col});
-    if (v === '\n') { line++; col = 1; } else col += v.length;
+    // Un comentario o un string crudo de varias líneas se parte: cada línea se dibuja por separado.
+    v.split(/(\n)/).forEach(parte => {
+      if (!parte) return;
+      out.push({type:parte === '\n' ? 'NL' : type, v:parte, line, col});
+      if (parte === '\n') { line++; col = 1; } else col += parte.length;
+    });
     i += v.length;
   }
   // Un identificador seguido de '(' se colorea como llamada a función.

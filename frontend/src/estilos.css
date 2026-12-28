@@ -297,7 +297,8 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 }
 @media (max-width:700px){
   .appbar{flex-wrap:wrap;padding:10px 16px}
-  .nav{order:3;flex-basis:100%}
+  .nav{order:3;flex-basis:100%;gap:0}
+  .nav a{padding:6px 9px;gap:5px;font-size:14px}
   .pbtn .pn,.pbtn .car{display:none}
   .pbtn{padding:3px}
   .upbtn .ul{display:none}
@@ -324,3 +325,53 @@ pre,textarea,.ed-code *,.gutter,.ttype,.tbl td.m,.ast,.ast *{font-variant-ligatu
 .pmenu .note{padding:4px 10px 8px;font-size:12.5px;color:var(--muted)}
 .gbtn{display:flex!important;align-items:center;gap:8px;font-weight:700}
 .gbtn svg{width:16px;height:16px;flex:none}
+
+/* ============================================================
+   Documentación: la especificación anotada
+   ============================================================ */
+.doc a{color:var(--accent-dark);font-weight:700;text-underline-offset:3px}
+.doc-cols{display:grid;grid-template-columns:250px minmax(0,1fr);gap:40px;align-items:start}
+.doc-indice{position:sticky;top:0;max-height:calc(100dvh - 72px);display:flex;flex-direction:column;padding-top:12px}
+.doc-filtro{display:grid;gap:4px;padding-bottom:14px;font-size:13px;font-weight:700}
+.doc-filtro input,.doc-filtro select{width:100%;min-width:0;padding:7px 12px;margin-bottom:6px;border:var(--bw) solid var(--line);border-radius:12px;background:var(--surface);font-weight:400;font-size:14px}
+.doc-indice nav{overflow:auto;min-height:0;padding-bottom:24px}
+.doc-indice ul{list-style:none;margin:0;padding:0}
+.doc-cap{margin-bottom:14px;font-size:14px}
+.doc-cap li a{display:block;padding:3px 10px;border-radius:8px;color:var(--ink);font-weight:400;font-size:13.5px;text-decoration:none}
+.doc-cap li a:hover{background:var(--surface)}
+.doc-cap li a[aria-current]{background:var(--accent-soft);color:var(--accent-dark);font-weight:700}
+.doc-capitulo + .doc-capitulo{margin-top:56px}
+.doc-capitulo > h2{font-size:24px;font-weight:800;letter-spacing:-.01em;padding-bottom:10px;border-bottom:var(--bw) solid var(--accent)}
+.doc-sec{padding:28px 0;scroll-margin-top:4px}
+.doc-sec + .doc-sec{border-top:1px solid var(--line)}
+.doc-sec > header{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin-bottom:14px}
+.doc-sec h3{font-size:19px;font-weight:800}
+.doc-sec h3:focus{outline:none}
+.doc-sec > header p{flex-basis:100%;margin:0;display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:var(--muted)}
+.doc-sec code{font:12px/1.6 var(--f-code)}
+.doc-punto{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px 24px}
+.doc-punto + .doc-punto{margin-top:28px}
+.doc-punto blockquote{margin:0;padding:2px 0 2px 14px;border-left:4px solid var(--sun);font-size:15px;line-height:1.55}
+.doc-punto blockquote p{margin:0;overflow-wrap:anywhere}
+.doc-punto blockquote footer{margin-top:4px;font-size:12.5px}
+.doc-nota{margin:0;padding:2px 0;line-height:1.55;overflow-wrap:anywhere}
+.doc-punto.sin-cita{grid-template-columns:minmax(0,68ch)}
+.doc-ejs{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:12px 24px}
+.doc-ej{margin:0;min-width:0}
+.doc-ej figcaption{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;margin-bottom:4px}
+.doc-ej.bien figcaption{color:#17704a}
+.doc-ej.mal figcaption{color:#b32a37}
+.doc-ej .snip{border:1px solid var(--line);border-radius:10px;overflow:hidden;display:flex}
+.doc-err{margin:6px 0 0;font-size:13px;line-height:1.5;overflow-wrap:anywhere}
+.doc-limite{margin:18px 0 0;padding:10px 14px;background:var(--sun-soft);border-radius:12px;font-size:14px;max-width:80ch}
+.doc-vacio{padding:18px 0;color:var(--muted)}
+.doc-pie{margin-top:48px;padding-top:16px;border-top:var(--bw) solid var(--line);font-size:13px;color:var(--muted);max-width:80ch}
+.doc [hidden]{display:none}
+@media (max-width:1000px){
+  .doc-cols{grid-template-columns:minmax(0,1fr);gap:8px}
+  .doc-indice{position:static;max-height:none}
+  .doc-indice nav{max-height:220px;border:var(--bw) solid var(--line);border-radius:12px;padding:10px;background:var(--surface-2)}
+}
+@media (max-width:700px){
+  .doc-punto{grid-template-columns:minmax(0,1fr)}
+}

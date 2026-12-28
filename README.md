@@ -37,8 +37,8 @@ GoTutor/
 │   └── tests/                pruebas de la integración
 └── frontend/                 Vite + JavaScript sin framework (pnpm)
     └── src/
-        ├── vistas/           Ejemplos, Análisis libre, Guardados, Cuaderno
-        ├── datos/            ejemplos, textos del tutor y almacenamiento de guardados
+        ├── vistas/           Ejemplos, Análisis libre, Guardados, Cuaderno, Documentación
+        ├── datos/            ejemplos, reglas de la especificación, textos del tutor y guardados
         ├── nube/firebase.js  esqueleto de login con Google (pendiente)
         └── …
 ```
@@ -94,6 +94,9 @@ Pruebas: `cd backend && python -m unittest -v`.
   peticiones y logs.
 - `test_probar.py`: los scripts `probar_*.py` escriben solo el log de su fase
   y devuelven 1 si una fase anterior tiene errores.
+- `test_especificacion.py`: la vista Documentación. Sus ejemplos se analizan de
+  verdad; con Go 1.27 instalado, también se comprueba que cada cita esté tal
+  cual en la especificación y que el compilador opine lo mismo de cada ejemplo.
 - `test_ejemplos.py`: cada ejemplo de la vista Ejemplos debe fallar en la fase
   y línea que declara (necesita Node para leer `ejemplos.js`).
 
@@ -269,19 +272,31 @@ una regla por tema:
   las llamadas e interfaces con uniones (`~int | ~float64`) solo como restricción.
 - **Canales**: envío y recepción según la dirección del canal (`chan<-`, `<-chan`).
 - **Inicialización**: una constante o variable de nivel superior no depende de
-  sí misma.
+  sí misma, tampoco a través de funciones o métodos.
 
 Además, el tipo de cada expresión es el de Go: `int64`, `rune`, punteros,
 structs, maps, funciones y genéricos se revisan como `int` y `float64`, y las
 constantes sin tipo siguen sus reglas (`var x float64 = 1` es válido,
 `var i int = 1e3` también).
 
-Se comparó con el compilador sobre las pruebas de Go (`/usr/lib/go/test`): de
-los 1462 programas que compilan, ninguno da errores semánticos (salvo uno que
-necesita un segundo archivo), y de los errores marcados en los archivos
-`errorcheck`, el semántico detecta el 86% en la misma línea. Lo que falta son
-mayormente mensajes de otras etapas del compilador (inlining, escape) y
-casos raros, como interfaces recursivas anónimas.
+Se comparó con las pruebas del propio compilador (Go 1.27.5):
+
+- De los 1557 programas de un archivo de `/usr/lib/go/test` marcados `run` o
+  `compile`, solo uno válido se rechaza por error: usa exponentes que pasan el
+  límite de las constantes de GoTutor. A otros 34 se les pide `func main`, que
+  esas pruebas omiten a propósito.
+- De los 2670 errores marcados en los programas de prueba de `go/types`, detecta
+  1936 en la misma línea (se cuentan también los de `unsafe`, de paquetes de
+  varios archivos y los que están dentro de comentarios).
+
+### Documentación de las reglas
+
+La vista **Documentación** (`#documentacion`) recorre las 144 secciones de la
+[especificación de Go](https://go.dev/ref/spec) (versión go1.27). Cada una tiene
+citas textuales con enlace al original, lo que comprueba GoTutor, el módulo que
+lo hace y ejemplos que se pueden abrir en Análisis libre. Las secciones que solo
+describen la ejecución se marcan como tales, y las que no se cumplen del todo
+dicen su límite. El contenido está en `frontend/src/datos/especificacion.js`.
 
 ## Logs
 
