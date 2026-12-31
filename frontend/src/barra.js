@@ -1,4 +1,4 @@
-/** Barra superior: navegación, subida de archivos y menú de perfil. */
+/** Barra superior: navegación, tema, subida de archivos y menú de perfil. */
 import * as G from './datos/guardados.js';
 import {usuarioActual} from './auth.js';
 import {ui} from './estado.js';
@@ -24,6 +24,24 @@ function menuPerfil(u) {
     <button role="menuitem" data-act="logout">Cerrar sesión</button>`;
 }
 
+/** Selector de tema. Es un <select> nativo: teclado, táctil y lector de pantalla ya resueltos. */
+function selectorTema() {
+  const op = ([id, nombre]) => `<option value="${id}" ${window.tema.preferencia === id ? 'selected' : ''}>${nombre}</option>`;
+  return `<label class="theme" title="Tema">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor"/></svg>
+      <select id="tema" aria-label="Tema">${[['auto', 'Automático'], ['claro', 'Claro'], ['oscuro', 'Oscuro']].map(op).join('')}</select><span class="car" aria-hidden="true">▾</span></label>`;
+}
+
+/**
+ * Cierra el menú de perfil sin redibujar la barra: redibujarla cerraría también
+ * el desplegable del tema si ese fue el control que se tocó.
+ */
+export function cerrarMenu() {
+  ui.menu = false;
+  $('.pmenu')?.remove();
+  $('.pbtn').setAttribute('aria-expanded', 'false');
+}
+
 /** Dibuja la barra superior completa. */
 export function renderBar() {
   const u = usuarioActual();
@@ -38,6 +56,7 @@ export function renderBar() {
       ${link('documentacion', 'Documentación')}
     </nav>
     <div class="bar-end">
+    ${selectorTema()}
     <button class="btn upbtn" data-act="upload" title="Subir archivos .go">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m6 10 6-6 6 6"/><path d="M4 20h16"/></svg><span class="ul">Subir archivos</span></button>
     <div class="profile">
