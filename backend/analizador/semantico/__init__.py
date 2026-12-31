@@ -11,7 +11,7 @@ Organización (sigue a go/types)
 -------------------------------
   - tipos.py: los tipos de Go, identidad, asignabilidad, métodos, genéricos.
   - constantes.py: valores constantes exactos y si caben en un tipo.
-  - nucleo.py: reglas, objetos, ámbitos, tabla de símbolos y tipos escritos.
+  - nucleo.py: objetos, ámbitos, tabla de símbolos y tipos escritos.
   - universo.py: los identificadores predeclarados.
   - declaraciones.py: imports, const, var, type, funciones y métodos.
   - expresiones.py: operandos, operadores, llamadas, selectores, literales.

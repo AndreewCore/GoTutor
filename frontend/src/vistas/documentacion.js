@@ -1,4 +1,5 @@
 /** Vista Documentación: la especificación de Go anotada con lo que comprueba GoTutor. */
+import {buscarCaso, fragmento} from '../datos/catalogo.js';
 import {CAPITULOS, ESPEC} from '../datos/especificacion.js';
 import {MASCOT} from '../componentes.js';
 import {codeView} from '../resaltado.js';
@@ -18,18 +19,23 @@ const pill = fase => `<span class="pill ${FASES[fase].clase}">${FASES[fase].nomb
 const oficial = (id, texto) => `<a href="${ESPEC.url}#${id}" target="_blank" rel="noopener">${texto}</a>`;
 
 /** Un ejemplo con su resultado y el botón que lo abre en Análisis libre. */
-function ejemplo(seccion, i, clase) {
-  const p = seccion.puntos[i], mal = clase === 'mal';
-  return `<figure class="doc-ej ${clase}">
-    <figcaption>${mal ? 'Se rechaza' : 'Se acepta'}<button class="btn sm" data-act="open-doc" data-id="${seccion.id}" data-i="${i}" data-clase="${clase}">Analizar</button></figcaption>
-    <div class="snip">${codeView(p[clase])}</div>
-    ${mal ? `<p class="doc-err">${pill(p.fase)} ${esc(p.error)}</p>` : ''}
+function ejemplo(mal, codigo, datos, error = '') {
+  return `<figure class="doc-ej ${mal ? 'mal' : 'bien'}">
+    <figcaption>${mal ? 'Se rechaza' : 'Se acepta'}<button class="btn sm" data-act="open-doc" ${datos}>Analizar</button></figcaption>
+    <div class="snip">${codeView(codigo)}</div>
+    ${error}
   </figure>`;
+}
+
+/** El ejemplo del catálogo que rompe la regla, con la fase y el mensaje que da GoTutor. */
+function ejemploMal(id) {
+  const c = buscarCaso(id);
+  return ejemplo(true, fragmento(c.codigo), `data-caso="${id}"`, `<p class="doc-err">${pill(c.fase)} ${esc(c.mensaje)}</p>`);
 }
 
 /** Una regla: la cita oficial, la explicación y sus ejemplos. */
 function punto(seccion, p, i) {
-  const ejemplos = ['bien', 'mal'].filter(c => p[c]).map(c => ejemplo(seccion, i, c)).join('');
+  const ejemplos = (p.bien ? ejemplo(false, p.bien, `data-id="${seccion.id}" data-i="${i}"`) : '') + (p.caso ? ejemploMal(p.caso) : '');
   const cita = p.cita ? `<blockquote lang="en" cite="${ESPEC.url}#${p.de || seccion.id}"><p>${esc(p.cita)}</p>${p.de ? `<footer>${oficial(p.de, p.de.replaceAll('_', ' '))}</footer>` : ''}</blockquote>` : '';
   return `<div class="doc-punto${cita ? '' : ' sin-cita'}">${cita}<p class="doc-nota">${esc(p.nota)}</p>${ejemplos ? `<div class="doc-ejs">${ejemplos}</div>` : ''}</div>`;
 }

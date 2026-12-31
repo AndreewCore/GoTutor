@@ -1,0 +1,1662 @@
+[
+  {
+    "id": "characters-1",
+    "seccion": "Characters",
+    "fase": "lex",
+    "regla": "Caracteres",
+    "linea": 3,
+    "mensaje": "Carácter no reconocido: '€'.",
+    "codigo": "package main\n\nvar precio€ = 1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar precio = 1\n\nfunc main() {}\n"
+  },
+  {
+    "id": "comments-1",
+    "seccion": "Comments",
+    "fase": "lex",
+    "regla": "Comentarios",
+    "linea": 3,
+    "mensaje": "Comentario de varias líneas sin cerrar.",
+    "codigo": "package main\n\n/* sin cerrar\n\nfunc main() {}\n",
+    "corregido": "package main\n\n/* cerrado */\n\nfunc main() {}\n"
+  },
+  {
+    "id": "comments-2",
+    "seccion": "Comments",
+    "fase": "syn",
+    "regla": "Orden de los tokens",
+    "linea": 4,
+    "mensaje": "Token inesperado: '+'.",
+    "codigo": "package main\n\nvar x = 1 /*\n*/ + 2\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x = 1 /* suma */ + 2\n\nfunc main() {}\n"
+  },
+  {
+    "id": "semicolons-1",
+    "seccion": "Semicolons",
+    "fase": "syn",
+    "regla": "Orden de los tokens",
+    "linea": 4,
+    "mensaje": "Token inesperado: '{'.",
+    "codigo": "package main\n\nfunc main()\n{\n}\n",
+    "corregido": "package main\n\nfunc main() {\n}\n"
+  },
+  {
+    "id": "identifiers-1",
+    "seccion": "Identifiers",
+    "fase": "lex",
+    "regla": "Literales numéricos",
+    "linea": 3,
+    "mensaje": "Número mal formado: '2x'.",
+    "codigo": "package main\n\nvar 2x int\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x2 int\n\nfunc main() {}\n"
+  },
+  {
+    "id": "keywords-1",
+    "seccion": "Keywords",
+    "fase": "syn",
+    "regla": "Orden de los tokens",
+    "linea": 3,
+    "mensaje": "Token inesperado: 'func'.",
+    "codigo": "package main\n\nvar func = 1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar funcion = 1\n\nfunc main() {}\n"
+  },
+  {
+    "id": "operators-and-punctuation-1",
+    "seccion": "Operators_and_punctuation",
+    "fase": "lex",
+    "regla": "Caracteres",
+    "linea": 3,
+    "mensaje": "Carácter no reconocido: '?'.",
+    "codigo": "package main\n\nfunc main() { x := true ? 1 : 2 }\n",
+    "corregido": "package main\n\nfunc main() {\n\tx := 2\n\tif true {\n\t\tx = 1\n\t}\n\t_ = x\n}\n"
+  },
+  {
+    "id": "integer-literals-1",
+    "seccion": "Integer_literals",
+    "fase": "lex",
+    "regla": "Literales numéricos",
+    "linea": 3,
+    "mensaje": "Número mal formado: '0b102'.",
+    "codigo": "package main\n\nconst a = 0b102\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst a = 0b101\n\nfunc main() {}\n"
+  },
+  {
+    "id": "integer-literals-2",
+    "seccion": "Integer_literals",
+    "fase": "lex",
+    "regla": "Literales numéricos",
+    "linea": 3,
+    "mensaje": "Número mal formado: '42_'.",
+    "codigo": "package main\n\nconst n = 42_\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst n = 42\n\nfunc main() {}\n"
+  },
+  {
+    "id": "floating-point-literals-1",
+    "seccion": "Floating-point_literals",
+    "fase": "lex",
+    "regla": "Literales numéricos",
+    "linea": 3,
+    "mensaje": "Número mal formado: '1e'.",
+    "codigo": "package main\n\nconst a = 1e+\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst a = 1e+3\n\nfunc main() {}\n"
+  },
+  {
+    "id": "floating-point-literals-2",
+    "seccion": "Floating-point_literals",
+    "fase": "lex",
+    "regla": "Literales numéricos",
+    "linea": 3,
+    "mensaje": "Número mal formado: '0x1.5e'.",
+    "codigo": "package main\n\nconst a = 0x1.5e-2\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst a = 0x1.5p-2\n\nfunc main() {}\n"
+  },
+  {
+    "id": "rune-literals-1",
+    "seccion": "Rune_literals",
+    "fase": "lex",
+    "regla": "Runas",
+    "linea": 3,
+    "mensaje": "Una runa lleva un solo carácter: 'aa'.",
+    "codigo": "package main\n\nconst a = 'aa'\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst a = \"aa\"\n\nfunc main() {}\n"
+  },
+  {
+    "id": "rune-literals-2",
+    "seccion": "Rune_literals",
+    "fase": "lex",
+    "regla": "Runas",
+    "linea": 3,
+    "mensaje": "Secuencia de escape desconocida: '\\k'.",
+    "codigo": "package main\n\nconst a = '\\k'\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst a = '\\n'\n\nfunc main() {}\n"
+  },
+  {
+    "id": "string-literals-1",
+    "seccion": "String_literals",
+    "fase": "lex",
+    "regla": "Cadenas",
+    "linea": 3,
+    "mensaje": "Cadena de texto sin cerrar.",
+    "codigo": "package main\n\nconst s = \"hola\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst s = \"hola\"\n\nfunc main() {}\n"
+  },
+  {
+    "id": "constants-1",
+    "seccion": "Constants",
+    "fase": "sem",
+    "regla": "Representación de constantes",
+    "linea": 3,
+    "mensaje": "[Representación de constantes] La constante 256 no cabe en el tipo 'byte' (desborda).",
+    "codigo": "package main\n\nvar b byte = 256\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar b byte = 255\n\nfunc main() {}\n"
+  },
+  {
+    "id": "constants-2",
+    "seccion": "Constants",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] Desplazamiento inválido: el resultado no cabe en una constante (más de 512 bits).",
+    "codigo": "package main\n\nconst x = 1 << 600\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst x = 1 << 60\n\nfunc main() {}\n"
+  },
+  {
+    "id": "variables-1",
+    "seccion": "Variables",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 3,
+    "mensaje": "[Asignación de tipo] No se puede asignar un valor de tipo 'string' a la variable 'n' de tipo 'int'.",
+    "codigo": "package main\n\nvar n int = \"uno\"\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar n int = 1\n\nfunc main() {}\n"
+  },
+  {
+    "id": "types-1",
+    "seccion": "Types",
+    "fase": "sem",
+    "regla": "Identificadores",
+    "linea": 4,
+    "mensaje": "[Identificadores] 'x' no es un tipo.",
+    "codigo": "package main\n\nvar x = 1\nvar y x\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype x int\nvar y x\n\nfunc main() {}\n"
+  },
+  {
+    "id": "boolean-types-1",
+    "seccion": "Boolean_types",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 3,
+    "mensaje": "[Asignación de tipo] No se puede asignar un valor de tipo 'int' a la variable 'ok' de tipo 'bool'.",
+    "codigo": "package main\n\nvar ok bool = 1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar ok bool = true\n\nfunc main() {}\n"
+  },
+  {
+    "id": "numeric-types-1",
+    "seccion": "Numeric_types",
+    "fase": "sem",
+    "regla": "Conversión",
+    "linea": 4,
+    "mensaje": "[Conversión] No existe conversión implícita del tipo 'int32' al tipo 'int'.",
+    "codigo": "package main\n\nvar a int32 = 1\nvar b int = a\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar a int32 = 1\nvar b int = int(a)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "string-types-1",
+    "seccion": "String_types",
+    "fase": "sem",
+    "regla": "Asignaciones",
+    "linea": 5,
+    "mensaje": "[Asignaciones] No se puede asignar a 's[…]'.",
+    "codigo": "package main\n\nfunc main() {\n\ts := \"hola\"\n\ts[0] = 'H'\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\ts := []byte(\"hola\")\n\ts[0] = 'H'\n}\n"
+  },
+  {
+    "id": "array-types-1",
+    "seccion": "Array_types",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 4,
+    "mensaje": "[Declaraciones de tipo] La longitud de un arreglo tiene que ser una constante entera, y 'n' no lo es.",
+    "codigo": "package main\n\nvar n = 3\nvar a [n]int\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst n = 3\nvar a [n]int\n\nfunc main() {}\n"
+  },
+  {
+    "id": "array-types-2",
+    "seccion": "Array_types",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 3,
+    "mensaje": "[Declaraciones de tipo] El tipo 'T' se contiene a sí mismo: ocuparía memoria infinita.",
+    "codigo": "package main\n\ntype T [10]T\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype T []T\n\nfunc main() {}\n"
+  },
+  {
+    "id": "slice-types-1",
+    "seccion": "Slice_types",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 3,
+    "mensaje": "[Asignación de tipo] No se puede asignar un valor de tipo '[3]int' a la variable 's' de tipo '[]int'.",
+    "codigo": "package main\n\nvar s []int = [3]int{1, 2, 3}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar s []int = []int{1, 2, 3}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "struct-types-1",
+    "seccion": "Struct_types",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 5,
+    "mensaje": "[Declaraciones de tipo] El campo 'x' está repetido en el struct.",
+    "codigo": "package main\n\ntype T struct {\n\tx int\n\tx string\n}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype T struct {\n\tx int\n\ty string\n}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "struct-types-2",
+    "seccion": "Struct_types",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 4,
+    "mensaje": "[Declaraciones de tipo] Un campo embebido no puede ser de tipo 'P', que es un puntero.",
+    "codigo": "package main\n\ntype P *int\ntype T struct{ P }\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype P int\ntype T struct{ P }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "struct-types-3",
+    "seccion": "Struct_types",
+    "fase": "sem",
+    "regla": "Interfaces",
+    "linea": 6,
+    "mensaje": "[Interfaces] 'S' no implementa la interfaz 'interface{M()}': el método M tiene receptor puntero (*S): usa &valor.",
+    "codigo": "package main\n\ntype A int\nfunc (*A) M() {}\ntype S struct{ A }\nvar _ interface{ M() } = S{}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype A int\nfunc (*A) M() {}\ntype S struct{ A }\nvar _ interface{ M() } = &S{}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "struct-types-4",
+    "seccion": "Struct_types",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 3,
+    "mensaje": "[Declaraciones de tipo] El tipo 'Nodo' se contiene a sí mismo: ocuparía memoria infinita.",
+    "codigo": "package main\n\ntype Nodo struct{ sig Nodo }\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype Nodo struct{ sig *Nodo }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "pointer-types-1",
+    "seccion": "Pointer_types",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 4,
+    "mensaje": "[Asignación de tipo] No se puede asignar un valor de tipo '*int' a la variable 'p' de tipo '*string'.",
+    "codigo": "package main\n\nvar x int\nvar p *string = &x\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x int\nvar p *int = &x\n\nfunc main() {}\n"
+  },
+  {
+    "id": "function-types-1",
+    "seccion": "Function_types",
+    "fase": "syn",
+    "regla": "Parámetros y resultados",
+    "linea": 3,
+    "mensaje": "Al parámetro 'string' le falta el tipo.",
+    "codigo": "package main\n\nfunc f(a int, string) {}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a int, s string) {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "function-types-2",
+    "seccion": "Function_types",
+    "fase": "syn",
+    "regla": "Parámetros y resultados",
+    "linea": 3,
+    "mensaje": "Solo el último parámetro puede ser variádico (...T).",
+    "codigo": "package main\n\nfunc f(resto ...string, a int) {}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a int, resto ...string) {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "basic-interfaces-1",
+    "seccion": "Basic_interfaces",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 5,
+    "mensaje": "[Declaraciones de tipo] El método 'M' está repetido en la interfaz.",
+    "codigo": "package main\n\ntype I interface {\n\tM()\n\tM()\n}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype I interface {\n\tM()\n\tN()\n}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "embedded-interfaces-1",
+    "seccion": "Embedded_interfaces",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 4,
+    "mensaje": "[Declaraciones de tipo] El método 'M' llega dos veces a la interfaz con firmas distintas: func() int y func().",
+    "codigo": "package main\n\ntype A interface{ M() }\ntype B interface{ A; M() int }\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype A interface{ M() }\ntype B interface{ A; N() int }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "general-interfaces-1",
+    "seccion": "General_interfaces",
+    "fase": "sem",
+    "regla": "Genéricos",
+    "linea": 4,
+    "mensaje": "[Genéricos] En '~MiEntero' el tipo tiene que ser su propio subyacente.",
+    "codigo": "package main\n\ntype MiEntero int\ntype C interface{ ~MiEntero }\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype MiEntero int\ntype C interface{ ~int }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "general-interfaces-2",
+    "seccion": "General_interfaces",
+    "fase": "sem",
+    "regla": "Genéricos",
+    "linea": 3,
+    "mensaje": "[Genéricos] Los términos 'int' y '~int' de la unión se solapan.",
+    "codigo": "package main\n\ntype C interface{ int | ~int }\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype C interface{ ~int }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "general-interfaces-3",
+    "seccion": "General_interfaces",
+    "fase": "sem",
+    "regla": "Genéricos",
+    "linea": 4,
+    "mensaje": "[Genéricos] 'Entero' solo puede usarse como restricción de un parámetro de tipo.",
+    "codigo": "package main\n\ntype Entero interface{ ~int }\nvar x Entero\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype Entero interface{ ~int }\nfunc f[T Entero](x T) {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "general-interfaces-4",
+    "seccion": "General_interfaces",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 3,
+    "mensaje": "[Declaraciones de tipo] El tipo 'I' se contiene a sí mismo: ocuparía memoria infinita.",
+    "codigo": "package main\n\ntype I interface{ I }\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype I interface{ M() I }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "implementing-an-interface-1",
+    "seccion": "Implementing_an_interface",
+    "fase": "sem",
+    "regla": "Interfaces",
+    "linea": 4,
+    "mensaje": "[Interfaces] 'T' no implementa la interfaz 'interface{String() string}': le falta el método String.",
+    "codigo": "package main\n\ntype T struct{}\nvar s interface{ String() string } = T{}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype T struct{}\nfunc (T) String() string { return \"T\" }\nvar s interface{ String() string } = T{}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "map-types-1",
+    "seccion": "Map_types",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 3,
+    "mensaje": "[Declaraciones de tipo] La clave de un map tiene que ser comparable con ==, y '[]int' no lo es.",
+    "codigo": "package main\n\nvar m map[[]int]string\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar m map[[2]int]string\n\nfunc main() {}\n"
+  },
+  {
+    "id": "channel-types-1",
+    "seccion": "Channel_types",
+    "fase": "sem",
+    "regla": "Canales",
+    "linea": 3,
+    "mensaje": "[Canales] No se puede enviar por 'c': es un canal solo para recibir (<-chan int).",
+    "codigo": "package main\n\nfunc f(c <-chan int) { c <- 1 }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(c chan<- int) { c <- 1 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-identity-1",
+    "seccion": "Type_identity",
+    "fase": "sem",
+    "regla": "Conversión",
+    "linea": 6,
+    "mensaje": "[Conversión] No existe conversión implícita del tipo 'A' al tipo 'B'.",
+    "codigo": "package main\n\ntype A int\ntype B int\nvar a A\nvar b B = a\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype A int\ntype B int\nvar a A\nvar b B = B(a)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "assignability-1",
+    "seccion": "Assignability",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 3,
+    "mensaje": "[Asignación de tipo] No se puede asignar un valor de tipo 'nil' a la variable 's' de tipo 'string'.",
+    "codigo": "package main\n\nvar s string = nil\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar s string = \"\"\n\nfunc main() {}\n"
+  },
+  {
+    "id": "representability-1",
+    "seccion": "Representability",
+    "fase": "sem",
+    "regla": "Representación de constantes",
+    "linea": 3,
+    "mensaje": "[Representación de constantes] La constante -1 no cabe en el tipo 'uint' (desborda).",
+    "codigo": "package main\n\nvar u uint = -1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar u uint = 1\n\nfunc main() {}\n"
+  },
+  {
+    "id": "method-sets-1",
+    "seccion": "Method_sets",
+    "fase": "sem",
+    "regla": "Interfaces",
+    "linea": 5,
+    "mensaje": "[Interfaces] 'T' no implementa la interfaz 'interface{M()}': el método M tiene receptor puntero (*T): usa &valor.",
+    "codigo": "package main\n\ntype T int\nfunc (*T) M() {}\nvar i interface{ M() } = T(0)\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype T int\nfunc (*T) M() {}\nvar i interface{ M() } = new(T)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "blocks-1",
+    "seccion": "Blocks",
+    "fase": "sem",
+    "regla": "Identificadores",
+    "linea": 6,
+    "mensaje": "[Identificadores] El identificador 'x' no ha sido declarado en este ámbito.",
+    "codigo": "package main\n\nfunc main() {\n\tif x := 1; x > 0 {\n\t}\n\t_ = x\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\tx := 1\n\tif x > 0 {\n\t}\n\t_ = x\n}\n"
+  },
+  {
+    "id": "declarations-and-scope-1",
+    "seccion": "Declarations_and_scope",
+    "fase": "sem",
+    "regla": "Redeclaración",
+    "linea": 4,
+    "mensaje": "[Redeclaración] 'x' ya está declarado en este bloque en la línea 3.",
+    "codigo": "package main\n\nvar x = 1\nvar x = 2\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x = 1\nvar y = 2\n\nfunc main() {}\n"
+  },
+  {
+    "id": "declarations-and-scope-2",
+    "seccion": "Declarations_and_scope",
+    "fase": "sem",
+    "regla": "Identificadores",
+    "linea": 4,
+    "mensaje": "[Identificadores] El identificador 'y' no ha sido declarado en este ámbito.",
+    "codigo": "package main\n\nfunc main() {\n\t_ = y\n\ty := 1\n\t_ = y\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\ty := 1\n\t_ = y\n}\n"
+  },
+  {
+    "id": "label-scopes-1",
+    "seccion": "Label_scopes",
+    "fase": "sem",
+    "regla": "Etiquetas",
+    "linea": 4,
+    "mensaje": "[Etiquetas] La etiqueta 'L' se define pero no se usa.",
+    "codigo": "package main\n\nfunc main() {\nL:\n\tfor {\n\t}\n}\n",
+    "corregido": "package main\n\nfunc main() {\nL:\n\tfor {\n\t\tbreak L\n\t}\n}\n"
+  },
+  {
+    "id": "blank-identifier-1",
+    "seccion": "Blank_identifier",
+    "fase": "sem",
+    "regla": "Identificador vacío",
+    "linea": 3,
+    "mensaje": "[Identificador vacío] El identificador vacío '_' no es un valor: no se puede leer.",
+    "codigo": "package main\n\nvar x = _\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x = 0\n\nfunc main() {}\n"
+  },
+  {
+    "id": "exported-identifiers-1",
+    "seccion": "Exported_identifiers",
+    "fase": "sem",
+    "regla": "Paquetes",
+    "linea": 4,
+    "mensaje": "[Paquetes] 'toUpper' no está exportado por el paquete 'strings' (empieza con minúscula).",
+    "codigo": "package main\n\nimport \"strings\"\nvar x = strings.toUpper(\"a\")\n\nfunc main() {}\n",
+    "corregido": "package main\n\nimport \"strings\"\nvar x = strings.ToUpper(\"a\")\n\nfunc main() {}\n"
+  },
+  {
+    "id": "constant-declarations-1",
+    "seccion": "Constant_declarations",
+    "fase": "sem",
+    "regla": "Constantes",
+    "linea": 3,
+    "mensaje": "[Constantes] Se declaran 2 constantes con 1 valores: faltan valores.",
+    "codigo": "package main\n\nconst a, b = 1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst a, b = 1, 2\n\nfunc main() {}\n"
+  },
+  {
+    "id": "constant-declarations-2",
+    "seccion": "Constant_declarations",
+    "fase": "syn",
+    "regla": "Constantes",
+    "linea": 4,
+    "mensaje": "La constante 'a' no tiene valor: una constante se declara con '='.",
+    "codigo": "package main\n\nconst (\n\ta\n\tb = 1\n)\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst (\n\ta = 0\n\tb = 1\n)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "iota-1",
+    "seccion": "Iota",
+    "fase": "sem",
+    "regla": "Constantes",
+    "linea": 3,
+    "mensaje": "[Constantes] 'iota' solo existe dentro de una declaración const.",
+    "codigo": "package main\n\nvar x = iota\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst x = iota\n\nfunc main() {}\n"
+  },
+  {
+    "id": "alias-declarations-1",
+    "seccion": "Alias_declarations",
+    "fase": "sem",
+    "regla": "Declaraciones de tipo",
+    "linea": 3,
+    "mensaje": "[Declaraciones de tipo] El alias 'A' no puede ser su propio parámetro de tipo ('P').",
+    "codigo": "package main\n\ntype A[P any] = P\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype A[P any] = []P\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-definitions-1",
+    "seccion": "Type_definitions",
+    "fase": "sem",
+    "regla": "Conversión",
+    "linea": 4,
+    "mensaje": "[Conversión] No existe conversión implícita del tipo 'Celsius' al tipo 'float64'.",
+    "codigo": "package main\n\ntype Celsius float64\nvar f float64 = Celsius(20)\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype Celsius float64\nvar f float64 = float64(Celsius(20))\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-definitions-2",
+    "seccion": "Type_definitions",
+    "fase": "sem",
+    "regla": "Genéricos",
+    "linea": 4,
+    "mensaje": "[Genéricos] El tipo genérico 'Lista' necesita sus argumentos de tipo.",
+    "codigo": "package main\n\ntype Lista[T any] []T\nvar l Lista\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype Lista[T any] []T\nvar l Lista[int]\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-parameter-declarations-1",
+    "seccion": "Type_parameter_declarations",
+    "fase": "sem",
+    "regla": "Redeclaración",
+    "linea": 3,
+    "mensaje": "[Redeclaración] 'T' ya está declarado en este bloque en la línea 3.",
+    "codigo": "package main\n\nfunc f[T, T any](a T) {}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f[T, U any](a T, b U) {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-constraints-1",
+    "seccion": "Type_constraints",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] Operación '+' inválida entre operandos de tipo 'T' y 'T'.",
+    "codigo": "package main\n\nfunc suma[T any](a, b T) T { return a + b }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc suma[T ~int | ~float64](a, b T) T { return a + b }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-constraints-2",
+    "seccion": "Type_constraints",
+    "fase": "sem",
+    "regla": "Genéricos",
+    "linea": 3,
+    "mensaje": "[Genéricos] 'comparable' solo puede usarse como restricción de un parámetro de tipo.",
+    "codigo": "package main\n\nvar x comparable\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f[T comparable](x T) {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "satisfying-a-type-constraint-1",
+    "seccion": "Satisfying_a_type_constraint",
+    "fase": "sem",
+    "regla": "Genéricos",
+    "linea": 4,
+    "mensaje": "[Genéricos] 'float64' no cumple la restricción '~int | ~string' del parámetro T de 'f': float64 no está en ~int | ~string.",
+    "codigo": "package main\n\nfunc f[T ~int | ~string](x T) {}\nfunc main() { f(1.5) }\n",
+    "corregido": "package main\n\nfunc f[T ~int | ~string](x T) {}\nfunc main() { f(15) }\n"
+  },
+  {
+    "id": "variable-declarations-1",
+    "seccion": "Variable_declarations",
+    "fase": "sem",
+    "regla": "Asignaciones",
+    "linea": 3,
+    "mensaje": "[Asignaciones] Se declaran 2 nombres pero '1' da 1 valor(es).",
+    "codigo": "package main\n\nvar a, b int = 1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar a, b int = 1, 2\n\nfunc main() {}\n"
+  },
+  {
+    "id": "variable-declarations-2",
+    "seccion": "Variable_declarations",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 3,
+    "mensaje": "[Asignación de tipo] No se puede deducir el tipo de 'x' a partir de nil.",
+    "codigo": "package main\n\nvar x = nil\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x *int = nil\n\nfunc main() {}\n"
+  },
+  {
+    "id": "variable-declarations-3",
+    "seccion": "Variable_declarations",
+    "fase": "sem",
+    "regla": "Declaraciones sin usar",
+    "linea": 4,
+    "mensaje": "[Declaraciones sin usar] La variable 'x' se declara pero nunca se usa.",
+    "codigo": "package main\n\nfunc main() {\n\tx := 1\n\tx = 2\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\tx := 1\n\tx = 2\n\t_ = x\n}\n"
+  },
+  {
+    "id": "short-variable-declarations-1",
+    "seccion": "Short_variable_declarations",
+    "fase": "sem",
+    "regla": "Declaración corta",
+    "linea": 5,
+    "mensaje": "[Declaración corta] No hay variables nuevas a la izquierda de ':=': todas ya existen en este bloque.",
+    "codigo": "package main\n\nfunc main() {\n\ta := 1\n\ta := 2\n\t_ = a\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\ta := 1\n\ta = 2\n\t_ = a\n}\n"
+  },
+  {
+    "id": "short-variable-declarations-2",
+    "seccion": "Short_variable_declarations",
+    "fase": "syn",
+    "regla": "Nivel superior",
+    "linea": 3,
+    "mensaje": "Fuera de una función solo puede haber declaraciones, y aquí empieza una instrucción con 'x'.",
+    "codigo": "package main\n\nx := 1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x = 1\n\nfunc main() {}\n"
+  },
+  {
+    "id": "function-declarations-1",
+    "seccion": "Function_declarations",
+    "fase": "sem",
+    "regla": "Sentencias terminantes",
+    "linea": 7,
+    "mensaje": "[Sentencias terminantes] A la función 'f' le falta un return al final: devuelve int y puede terminar sin devolver nada.",
+    "codigo": "package main\n\nfunc f(x int) int {\n\tif x > 0 {\n\t\treturn 1\n\t}\n}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) int {\n\tif x > 0 {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "function-declarations-2",
+    "seccion": "Function_declarations",
+    "fase": "sem",
+    "regla": "Llamadas a funciones",
+    "linea": 3,
+    "mensaje": "[Llamadas a funciones] A la función 'f' le falta el cuerpo.",
+    "codigo": "package main\n\nfunc f[T any](x T) T\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f[T any](x T) T { return x }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "method-declarations-1",
+    "seccion": "Method_declarations",
+    "fase": "sem",
+    "regla": "Métodos",
+    "linea": 3,
+    "mensaje": "[Métodos] No se pueden declarar métodos en 'int': el receptor tiene que ser un tipo definido en este paquete.",
+    "codigo": "package main\n\nfunc (n int) Doble() int { return n * 2 }\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype Entero int\nfunc (n Entero) Doble() Entero { return n * 2 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "method-declarations-2",
+    "seccion": "Method_declarations",
+    "fase": "sem",
+    "regla": "Métodos",
+    "linea": 4,
+    "mensaje": "[Métodos] El tipo 'T' tiene un campo y un método llamados 'x'.",
+    "codigo": "package main\n\ntype T struct{ x int }\nfunc (T) x() {}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype T struct{ x int }\nfunc (T) y() {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "operands-1",
+    "seccion": "Operands",
+    "fase": "sem",
+    "regla": "Identificador vacío",
+    "linea": 4,
+    "mensaje": "[Identificador vacío] El identificador vacío '_' no es un valor: no se puede leer.",
+    "codigo": "package main\n\nfunc main() {\n\t_ = _\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\t_ = 1\n}\n"
+  },
+  {
+    "id": "qualified-identifiers-1",
+    "seccion": "Qualified_identifiers",
+    "fase": "sem",
+    "regla": "Paquetes",
+    "linea": 4,
+    "mensaje": "[Paquetes] El paquete 'math' no tiene 'RaizCuadrada'.",
+    "codigo": "package main\n\nimport \"math\"\nvar r = math.RaizCuadrada(2)\n\nfunc main() {}\n",
+    "corregido": "package main\n\nimport \"math\"\nvar r = math.Sqrt(2)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "composite-literals-1",
+    "seccion": "Composite_literals",
+    "fase": "sem",
+    "regla": "Literales compuestos",
+    "linea": 3,
+    "mensaje": "[Literales compuestos] La clave \"a\" aparece dos veces en el literal del map.",
+    "codigo": "package main\n\nvar m = map[string]int{\"a\": 1, \"a\": 2}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar m = map[string]int{\"a\": 1, \"b\": 2}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "composite-literals-2",
+    "seccion": "Composite_literals",
+    "fase": "sem",
+    "regla": "Literales compuestos",
+    "linea": 4,
+    "mensaje": "[Literales compuestos] El literal de 'P' tiene 1 valor(es) para 2 campo(s).",
+    "codigo": "package main\n\ntype P struct{ x, y int }\nvar p = P{1}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype P struct{ x, y int }\nvar p = P{1, 2}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "composite-literals-3",
+    "seccion": "Composite_literals",
+    "fase": "syn",
+    "regla": "Expresiones sin efecto",
+    "linea": 4,
+    "mensaje": "Esta expresión sola no hace nada: su valor no se guarda ni se usa.",
+    "codigo": "package main\n\ntype P struct{ x int }\nfunc main() { if P{1} == P{1} { } }\n",
+    "corregido": "package main\n\ntype P struct{ x int }\nfunc main() { if (P{1} == P{1}) { } }\n"
+  },
+  {
+    "id": "function-literals-1",
+    "seccion": "Function_literals",
+    "fase": "syn",
+    "regla": "Orden de los tokens",
+    "linea": 3,
+    "mensaje": "Token inesperado: '['.",
+    "codigo": "package main\n\nvar f = func[T any](x T) {}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f[T any](x T) {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "selectors-1",
+    "seccion": "Selectors",
+    "fase": "sem",
+    "regla": "Selectores",
+    "linea": 6,
+    "mensaje": "[Selectores] 'x' es ambiguo en 'C': hay más de un campo o método con ese nombre en los tipos embebidos.",
+    "codigo": "package main\n\ntype A struct{ x int }\ntype B struct{ x int }\ntype C struct { A; B }\nvar v = C{}.x\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype A struct{ x int }\ntype B struct{ x int }\ntype C struct { A; B }\nvar v = C{}.A.x\n\nfunc main() {}\n"
+  },
+  {
+    "id": "method-expressions-1",
+    "seccion": "Method_expressions",
+    "fase": "sem",
+    "regla": "Métodos",
+    "linea": 5,
+    "mensaje": "[Métodos] El método 'Inc' tiene receptor puntero: escribe (*T).Inc.",
+    "codigo": "package main\n\ntype T int\nfunc (t *T) Inc() {}\nvar f = T.Inc\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype T int\nfunc (t *T) Inc() {}\nvar f = (*T).Inc\n\nfunc main() {}\n"
+  },
+  {
+    "id": "index-expressions-1",
+    "seccion": "Index_expressions",
+    "fase": "sem",
+    "regla": "Índices",
+    "linea": 3,
+    "mensaje": "[Índices] El índice tiene que ser un entero, y es de tipo 'float64'.",
+    "codigo": "package main\n\nfunc f(s []int, i float64) int { return s[i] }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(s []int, i int) int { return s[i] }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "index-expressions-2",
+    "seccion": "Index_expressions",
+    "fase": "sem",
+    "regla": "Índices",
+    "linea": 4,
+    "mensaje": "[Índices] El índice 3 está fuera de rango: la longitud es 3.",
+    "codigo": "package main\n\nvar a [3]int\nvar x = a[3]\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar a [3]int\nvar x = a[2]\n\nfunc main() {}\n"
+  },
+  {
+    "id": "slice-expressions-1",
+    "seccion": "Slice_expressions",
+    "fase": "sem",
+    "regla": "Índices",
+    "linea": 3,
+    "mensaje": "[Índices] Los índices del rebanado están invertidos: tiene que cumplirse lo <= hi <= max.",
+    "codigo": "package main\n\nvar s = \"hola\"[3:1]\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar s = \"hola\"[1:3]\n\nfunc main() {}\n"
+  },
+  {
+    "id": "slice-expressions-2",
+    "seccion": "Slice_expressions",
+    "fase": "sem",
+    "regla": "Índices",
+    "linea": 3,
+    "mensaje": "[Índices] Un string no admite el rebanado de 3 índices (s[a:b:c]).",
+    "codigo": "package main\n\nfunc f(s string) string { return s[0:1:2] }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(s string) string { return s[0:1] }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-assertions-1",
+    "seccion": "Type_assertions",
+    "fase": "sem",
+    "regla": "Interfaces",
+    "linea": 4,
+    "mensaje": "[Interfaces] 'x' no es una interfaz (es 'int'): la aserción de tipo solo se aplica a interfaces.",
+    "codigo": "package main\n\nvar x = 1\nvar n = x.(int)\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x any = 1\nvar n = x.(int)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "calls-1",
+    "seccion": "Calls",
+    "fase": "sem",
+    "regla": "Llamadas a funciones",
+    "linea": 4,
+    "mensaje": "[Llamadas a funciones] La función 'f' espera 2 argumento(s) (int, string), pero recibió 1.",
+    "codigo": "package main\n\nfunc f(a int, b string) {}\nfunc main() { f(1) }\n",
+    "corregido": "package main\n\nfunc f(a int, b string) {}\nfunc main() { f(1, \"uno\") }\n"
+  },
+  {
+    "id": "passing-arguments-to-parameters-1",
+    "seccion": "Passing_arguments_to_..._parameters",
+    "fase": "sem",
+    "regla": "Llamadas a funciones",
+    "linea": 4,
+    "mensaje": "[Llamadas a funciones] El argumento 1 de 'f' es de tipo '[]int', pero el parámetro espera 'int'.",
+    "codigo": "package main\n\nfunc f(xs ...int) {}\nfunc main() { f([]int{3}) }\n",
+    "corregido": "package main\n\nfunc f(xs ...int) {}\nfunc main() { f([]int{3}...) }\n"
+  },
+  {
+    "id": "instantiations-1",
+    "seccion": "Instantiations",
+    "fase": "sem",
+    "regla": "Genéricos",
+    "linea": 4,
+    "mensaje": "[Genéricos] 'string' no cumple la restricción '~int' del parámetro T de 'Suma': string no está en ~int.",
+    "codigo": "package main\n\nfunc Suma[T ~int](a, b T) T { return a + b }\nvar f = Suma[string]\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc Suma[T ~int](a, b T) T { return a + b }\nvar f = Suma[int]\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-inference-1",
+    "seccion": "Type_inference",
+    "fase": "sem",
+    "regla": "Genéricos",
+    "linea": 4,
+    "mensaje": "[Genéricos] No se puede inferir T en la llamada a 'Nuevo'.",
+    "codigo": "package main\n\nfunc Nuevo[T any]() T { var x T; return x }\nfunc main() { Nuevo() }\n",
+    "corregido": "package main\n\nfunc Nuevo[T any]() T { var x T; return x }\nfunc main() { Nuevo[int]() }\n"
+  },
+  {
+    "id": "type-unification-1",
+    "seccion": "Type_unification",
+    "fase": "sem",
+    "regla": "Llamadas a funciones",
+    "linea": 4,
+    "mensaje": "[Llamadas a funciones] El argumento 2 de 'Par' es de tipo 'string', pero el parámetro espera 'int'.",
+    "codigo": "package main\n\nfunc Par[T any](a, b T) {}\nfunc main() { Par(1, \"a\") }\n",
+    "corregido": "package main\n\nfunc Par[T any](a, b T) {}\nfunc main() { Par(1, 2) }\n"
+  },
+  {
+    "id": "operators-1",
+    "seccion": "Operators",
+    "fase": "sem",
+    "regla": "Conversión",
+    "linea": 3,
+    "mensaje": "[Conversión] No existe conversión implícita entre 'int' y 'float64': la operación '+' mezcla un operando de tipo 'int' con uno de tipo 'float64'.",
+    "codigo": "package main\n\nfunc f(a int, b float64) float64 { return a + b }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a int, b float64) float64 { return float64(a) + b }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "arithmetic-operators-1",
+    "seccion": "Arithmetic_operators",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] Operación '%' inválida entre operandos de tipo 'float64' y 'float64'.",
+    "codigo": "package main\n\nfunc f(a, b float64) float64 { return a % b }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a, b int) int { return a % b }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "integer-operators-1",
+    "seccion": "Integer_operators",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] División entre cero: 'x / 0'.",
+    "codigo": "package main\n\nfunc f(x int) int { return x / 0 }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) int { return x / 2 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "integer-overflow-1",
+    "seccion": "Integer_overflow",
+    "fase": "sem",
+    "regla": "Representación de constantes",
+    "linea": 3,
+    "mensaje": "[Representación de constantes] La constante 128 no cabe en el tipo 'int8' (desborda).",
+    "codigo": "package main\n\nconst x int8 = 127 + 1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst x int8 = 126 + 1\n\nfunc main() {}\n"
+  },
+  {
+    "id": "string-concatenation-1",
+    "seccion": "String_concatenation",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] Operación '+' inválida entre operandos de tipo 'string' y 'int' (tipos incompatibles).",
+    "codigo": "package main\n\nvar s = \"edad: \" + 20\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar s = \"edad: \" + \"20\"\n\nfunc main() {}\n"
+  },
+  {
+    "id": "comparison-operators-1",
+    "seccion": "Comparison_operators",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] Comparación '==' inválida entre 'int' y 'string'.",
+    "codigo": "package main\n\nvar ok = 1 == \"1\"\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar ok = 1 == 1\n\nfunc main() {}\n"
+  },
+  {
+    "id": "comparison-operators-2",
+    "seccion": "Comparison_operators",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] Los valores de tipo '[]int' no se comparan con '=='; solo se pueden comparar contra nil.",
+    "codigo": "package main\n\nfunc f(a, b []int) bool { return a == b }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a, b [2]int) bool { return a == b }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "logical-operators-1",
+    "seccion": "Logical_operators",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] Operación lógica '&&' inválida entre 'int' y 'bool'.",
+    "codigo": "package main\n\nfunc f(n int) bool { return n && true }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(n int) bool { return n > 0 && true }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "address-operators-1",
+    "seccion": "Address_operators",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] No se puede tomar la dirección de '1' con '&'.",
+    "codigo": "package main\n\nvar p = &1\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x = 1\nvar p = &x\n\nfunc main() {}\n"
+  },
+  {
+    "id": "address-operators-2",
+    "seccion": "Address_operators",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] '*' solo se aplica a punteros, y 'x' es de tipo 'int'.",
+    "codigo": "package main\n\nfunc f(x int) int { return *x }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x *int) int { return *x }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "receive-operator-1",
+    "seccion": "Receive_operator",
+    "fase": "sem",
+    "regla": "Canales",
+    "linea": 3,
+    "mensaje": "[Canales] No se puede recibir de 'c': es un canal solo para enviar (chan<- int).",
+    "codigo": "package main\n\nfunc f(c chan<- int) int { return <-c }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(c <-chan int) int { return <-c }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "conversions-1",
+    "seccion": "Conversions",
+    "fase": "sem",
+    "regla": "Conversión",
+    "linea": 3,
+    "mensaje": "[Conversión] La constante 2.5 no es entera: no se convierte a 'int' sin perder los decimales.",
+    "codigo": "package main\n\nvar n = int(2.5)\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar n = int(2.0)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "conversions-2",
+    "seccion": "Conversions",
+    "fase": "sem",
+    "regla": "Conversión",
+    "linea": 3,
+    "mensaje": "[Conversión] No se puede convertir un valor de tipo 'bool' al tipo 'int'.",
+    "codigo": "package main\n\nfunc f(b bool) int { return int(b) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(b bool) int {\n\tif b {\n\t\treturn 1\n\t}\n\treturn 0\n}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "conversions-to-and-from-a-string-type-1",
+    "seccion": "Conversions_to_and_from_a_string_type",
+    "fase": "sem",
+    "regla": "Conversión",
+    "linea": 3,
+    "mensaje": "[Conversión] No se puede convertir un valor de tipo 'float64' al tipo 'string'.",
+    "codigo": "package main\n\nfunc f(x float64) string { return string(x) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nimport \"strconv\"\nfunc f(x float64) string { return strconv.FormatFloat(x, 'g', -1, 64) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "conversions-from-slice-to-array-or-array-pointer-1",
+    "seccion": "Conversions_from_slice_to_array_or_array_pointer",
+    "fase": "sem",
+    "regla": "Conversión",
+    "linea": 3,
+    "mensaje": "[Conversión] No se puede convertir un valor de tipo '[]byte' al tipo '[4]int'.",
+    "codigo": "package main\n\nfunc f(s []byte) [4]int { return [4]int(s) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(s []byte) [4]byte { return [4]byte(s) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "constant-expressions-1",
+    "seccion": "Constant_expressions",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] División entre cero: '3.14 / 0.0'.",
+    "codigo": "package main\n\nconst x = 3.14 / 0.0\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst x = 3.14 / 2.0\n\nfunc main() {}\n"
+  },
+  {
+    "id": "constant-expressions-2",
+    "seccion": "Constant_expressions",
+    "fase": "sem",
+    "regla": "Representación de constantes",
+    "linea": 3,
+    "mensaje": "[Representación de constantes] La constante 200 no cabe en el tipo 'int8' (desborda).",
+    "codigo": "package main\n\nconst x = int8(100) * 2\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst x = int16(100) * 2\n\nfunc main() {}\n"
+  },
+  {
+    "id": "terminating-statements-1",
+    "seccion": "Terminating_statements",
+    "fase": "sem",
+    "regla": "Sentencias terminantes",
+    "linea": 7,
+    "mensaje": "[Sentencias terminantes] A la función 'f' le falta un return al final: devuelve int y puede terminar sin devolver nada.",
+    "codigo": "package main\n\nfunc f() int {\n\tfor {\n\t\tbreak\n\t}\n}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f() int {\n\tfor {\n\t\treturn 1\n\t}\n}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "labeled-statements-1",
+    "seccion": "Labeled_statements",
+    "fase": "sem",
+    "regla": "Etiquetas",
+    "linea": 5,
+    "mensaje": "[Etiquetas] La etiqueta 'L' ya está definida en la línea 4.",
+    "codigo": "package main\n\nfunc main() {\nL:\nL:\n\tgoto L\n}\n",
+    "corregido": "package main\n\nfunc main() {\nL:\n\tgoto L\n}\n"
+  },
+  {
+    "id": "expression-statements-1",
+    "seccion": "Expression_statements",
+    "fase": "syn",
+    "regla": "Expresiones sin efecto",
+    "linea": 4,
+    "mensaje": "Esta expresión sola no hace nada: su valor no se guarda ni se usa.",
+    "codigo": "package main\n\nfunc main() {\n\t1 + 2\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\t_ = 1 + 2\n}\n"
+  },
+  {
+    "id": "expression-statements-2",
+    "seccion": "Expression_statements",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] El resultado de append(…) no se usa: llamarla sola no tiene efecto.",
+    "codigo": "package main\n\nfunc f(s []int) { append(s, 1) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(s []int) []int { return append(s, 1) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "send-statements-1",
+    "seccion": "Send_statements",
+    "fase": "sem",
+    "regla": "Canales",
+    "linea": 3,
+    "mensaje": "[Canales] Se envía un valor de tipo 'string' por un canal de 'int'.",
+    "codigo": "package main\n\nfunc f(c chan int) { c <- \"uno\" }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(c chan int) { c <- 1 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "incdec-statements-1",
+    "seccion": "IncDec_statements",
+    "fase": "syn",
+    "regla": "Orden de los tokens",
+    "linea": 5,
+    "mensaje": "Token inesperado: '++'.",
+    "codigo": "package main\n\nfunc main() {\n\tx := 1\n\ty := x++\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\tx := 1\n\tx++\n\ty := x\n\t_ = y\n}\n"
+  },
+  {
+    "id": "assignment-statements-1",
+    "seccion": "Assignment_statements",
+    "fase": "sem",
+    "regla": "Constantes",
+    "linea": 4,
+    "mensaje": "[Constantes] No se puede cambiar el valor de la constante 'n'.",
+    "codigo": "package main\n\nconst n = 1\nfunc main() { n = 2 }\n",
+    "corregido": "package main\n\nvar n = 1\nfunc main() { n = 2 }\n"
+  },
+  {
+    "id": "assignment-statements-2",
+    "seccion": "Assignment_statements",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 3,
+    "mensaje": "[Asignación de tipo] No se puede asignar un valor de tipo 'string' a la variable 'x' de tipo 'int'.",
+    "codigo": "package main\n\nfunc f(x int) { x = \"dos\" }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) { x = 2 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "assignment-statements-3",
+    "seccion": "Assignment_statements",
+    "fase": "syn",
+    "regla": "Asignaciones",
+    "linea": 3,
+    "mensaje": "La asignación '+=' admite un solo valor a cada lado.",
+    "codigo": "package main\n\nfunc f(a, b int) { a, b += 1, 2 }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a, b int) { a += 1; b += 2 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "if-statements-1",
+    "seccion": "If_statements",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "[Estructuras de control] La condición de la estructura 'if' debe ser de tipo 'bool', pero se recibió 'int'.",
+    "codigo": "package main\n\nfunc f(x int) { if x { } }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) { if x != 0 { } }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "switch-statements-1",
+    "seccion": "Switch_statements",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 6,
+    "mensaje": "[Estructuras de control] El switch tiene más de un 'default'.",
+    "codigo": "package main\n\nfunc f(x int) {\n\tswitch x {\n\tdefault:\n\tdefault:\n\t}\n}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) {\n\tswitch x {\n\tcase 1:\n\tdefault:\n\t}\n}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "expression-switches-1",
+    "seccion": "Expression_switches",
+    "fase": "sem",
+    "regla": "Operaciones permitidas",
+    "linea": 3,
+    "mensaje": "[Operaciones permitidas] El valor del 'case' es de tipo 'string', pero la expresión del 'switch' es 'int'.",
+    "codigo": "package main\n\nfunc f(x int) { switch x { case \"a\": } }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) { switch x { case 1: } }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "expression-switches-2",
+    "seccion": "Expression_switches",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "[Estructuras de control] El valor 1 aparece en dos case del switch (el otro en la línea 3).",
+    "codigo": "package main\n\nfunc f(x int) { switch x { case 1: case 2, 1: } }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) { switch x { case 1: case 2, 3: } }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-switches-1",
+    "seccion": "Type_switches",
+    "fase": "sem",
+    "regla": "Retorno de funciones",
+    "linea": 3,
+    "mensaje": "[Retorno de funciones] Tipo de retorno inválido en la función 'f'; se esperaba 'int' pero se retornó 'any'.",
+    "codigo": "package main\n\nfunc f(x any) int { switch v := x.(type) { case int, string: return v }; return 0 }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x any) int { switch v := x.(type) { case int: return v; case string: return len(v) }; return 0 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-switches-2",
+    "seccion": "Type_switches",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "[Estructuras de control] 'fallthrough' no se permite en un switch de tipos.",
+    "codigo": "package main\n\nfunc f(x any) { switch x.(type) { case int: fallthrough; case string: } }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x any) { switch x.(type) { case int, string: } }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "for-statements-1",
+    "seccion": "For_statements",
+    "fase": "syn",
+    "regla": "Orden de los tokens",
+    "linea": 3,
+    "mensaje": "Token inesperado: '}'.",
+    "codigo": "package main\n\nfunc main() { for i := 0; i < 3; i++ }\n",
+    "corregido": "package main\n\nfunc main() { for i := 0; i < 3; i++ { } }\n"
+  },
+  {
+    "id": "for-condition-1",
+    "seccion": "For_condition",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "[Estructuras de control] La condición de la estructura 'for' debe ser de tipo 'bool', pero se recibió 'int'.",
+    "codigo": "package main\n\nfunc f(n int) { for n { n-- } }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(n int) { for n > 0 { n-- } }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "for-clause-1",
+    "seccion": "For_clause",
+    "fase": "syn",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "El paso de un for no puede declarar variables con ':='.",
+    "codigo": "package main\n\nfunc main() { for i := 0; i < 3; j := 1 { } }\n",
+    "corregido": "package main\n\nfunc main() { for i := 0; i < 3; i++ { } }\n"
+  },
+  {
+    "id": "for-range-1",
+    "seccion": "For_range",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "[Estructuras de control] No se puede recorrer con range un valor de tipo 'float64'.",
+    "codigo": "package main\n\nfunc f(x float64) { for range x { } }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) { for range x { } }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "go-statements-1",
+    "seccion": "Go_statements",
+    "fase": "syn",
+    "regla": "Sentencias go y defer",
+    "linea": 4,
+    "mensaje": "Después de 'go' va una llamada a función.",
+    "codigo": "package main\n\nfunc f() {}\nfunc main() { go f }\n",
+    "corregido": "package main\n\nfunc f() {}\nfunc main() { go f() }\n"
+  },
+  {
+    "id": "select-statements-1",
+    "seccion": "Select_statements",
+    "fase": "syn",
+    "regla": "Canales",
+    "linea": 3,
+    "mensaje": "Cada 'case' de un select envía (ch <- v) o recibe (<-ch) por un canal.",
+    "codigo": "package main\n\nfunc f(a chan int) { select { case a: } }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a chan int) { select { case <-a: } }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "return-statements-1",
+    "seccion": "Return_statements",
+    "fase": "sem",
+    "regla": "Retorno de funciones",
+    "linea": 3,
+    "mensaje": "[Retorno de funciones] La función 'f' no tiene tipo de retorno; el return no debe llevar valores.",
+    "codigo": "package main\n\nfunc f() { return 1 }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f() int { return 1 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "return-statements-2",
+    "seccion": "Return_statements",
+    "fase": "sem",
+    "regla": "Retorno de funciones",
+    "linea": 3,
+    "mensaje": "[Retorno de funciones] Tipo de retorno inválido en la función 'f'; se esperaba '(int, string)' pero se retornó 'int'.",
+    "codigo": "package main\n\nfunc f() (int, string) { return 1 }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f() (int, string) { return 1, \"uno\" }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "break-statements-1",
+    "seccion": "Break_statements",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "[Estructuras de control] 'break' fuera de un for, switch o select.",
+    "codigo": "package main\n\nfunc main() { break }\n",
+    "corregido": "package main\n\nfunc main() { for { break } }\n"
+  },
+  {
+    "id": "continue-statements-1",
+    "seccion": "Continue_statements",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "[Estructuras de control] 'continue' fuera de un for.",
+    "codigo": "package main\n\nfunc main() { for { func() { continue }() } }\n",
+    "corregido": "package main\n\nfunc main() { for { continue } }\n"
+  },
+  {
+    "id": "goto-statements-1",
+    "seccion": "Goto_statements",
+    "fase": "sem",
+    "regla": "Etiquetas",
+    "linea": 4,
+    "mensaje": "[Etiquetas] 'goto L' salta por encima de la declaración de 'v'.",
+    "codigo": "package main\n\nfunc main() {\n\tgoto L\n\tv := 3\n\t_ = v\nL:\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\tv := 3\n\t_ = v\n\tgoto L\nL:\n}\n"
+  },
+  {
+    "id": "fallthrough-statements-1",
+    "seccion": "Fallthrough_statements",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 3,
+    "mensaje": "[Estructuras de control] 'fallthrough' no puede ir en el último case del switch.",
+    "codigo": "package main\n\nfunc f(x int) { switch x { case 1: fallthrough } }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(x int) { switch x { case 1: fallthrough; default: } }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "defer-statements-1",
+    "seccion": "Defer_statements",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] 'defer len(…)' descarta el resultado de len.",
+    "codigo": "package main\n\nfunc f(s []int) { defer len(s) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(s []int) { defer println(len(s)) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "built-in-functions-1",
+    "seccion": "Built-in_functions",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] La función integrada 'len' tiene que llamarse.",
+    "codigo": "package main\n\nvar f = len\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar f = len(\"hola\")\n\nfunc main() {}\n"
+  },
+  {
+    "id": "appending-and-copying-slices-1",
+    "seccion": "Appending_and_copying_slices",
+    "fase": "sem",
+    "regla": "Llamadas a funciones",
+    "linea": 3,
+    "mensaje": "[Llamadas a funciones] El argumento 2 de 'append' es de tipo 'string', pero el parámetro espera 'int'.",
+    "codigo": "package main\n\nfunc f(s []int) []int { return append(s, \"a\") }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(s []int) []int { return append(s, 1) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "clear-1",
+    "seccion": "Clear",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] clear se aplica a maps y slices, no a 'string'.",
+    "codigo": "package main\n\nfunc f(s string) { clear(s) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(s []string) { clear(s) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "close-1",
+    "seccion": "Close",
+    "fase": "sem",
+    "regla": "Canales",
+    "linea": 3,
+    "mensaje": "[Canales] No se puede cerrar 'c': es un canal solo para recibir.",
+    "codigo": "package main\n\nfunc f(c <-chan int) { close(c) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(c chan<- int) { close(c) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "complex-numbers-1",
+    "seccion": "Complex_numbers",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] complex recibe dos flotantes del mismo tipo, y recibe 'float32' y 'float64'.",
+    "codigo": "package main\n\nfunc f(a float32, b float64) complex128 { return complex(a, b) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a float32, b float64) complex128 { return complex(float64(a), b) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "deletion-of-map-elements-1",
+    "seccion": "Deletion_of_map_elements",
+    "fase": "sem",
+    "regla": "Llamadas a funciones",
+    "linea": 3,
+    "mensaje": "[Llamadas a funciones] El argumento 2 de 'delete' es de tipo 'int', pero el parámetro espera 'string'.",
+    "codigo": "package main\n\nfunc f(m map[string]int) { delete(m, 1) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(m map[string]int) { delete(m, \"uno\") }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "length-and-capacity-1",
+    "seccion": "Length_and_capacity",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] cap no se aplica a un valor de tipo 'map[string]int'.",
+    "codigo": "package main\n\nfunc f(m map[string]int) int { return cap(m) }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(m map[string]int) int { return len(m) }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "making-slices-maps-and-channels-1",
+    "seccion": "Making_slices_maps_and_channels",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] En make la longitud (5) no puede ser mayor que la capacidad (2).",
+    "codigo": "package main\n\nvar s = make([]int, 5, 2)\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar s = make([]int, 2, 5)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "min-and-max-1",
+    "seccion": "Min_and_max",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] min recibe valores del mismo tipo, y mezcla 'int' con 'string'.",
+    "codigo": "package main\n\nvar m = min(1, \"a\")\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar m = min(1, 2)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "allocation-1",
+    "seccion": "Allocation",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] new(nil) no tiene sentido: nil no tiene tipo.",
+    "codigo": "package main\n\nvar p = new(nil)\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar p = new(int)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "handling-panics-1",
+    "seccion": "Handling_panics",
+    "fase": "sem",
+    "regla": "Funciones integradas",
+    "linea": 3,
+    "mensaje": "[Funciones integradas] 'panic' recibe 1 argumento(s), y se le pasaron 0.",
+    "codigo": "package main\n\nfunc main() { panic() }\n",
+    "corregido": "package main\n\nfunc main() { panic(\"error\") }\n"
+  },
+  {
+    "id": "bootstrapping-1",
+    "seccion": "Bootstrapping",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 3,
+    "mensaje": "[Asignación de tipo] 'println(…)' no devuelve ningún valor para 'x'.",
+    "codigo": "package main\n\nvar x = println(\"hola\")\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc main() { println(\"hola\") }\n"
+  },
+  {
+    "id": "source-file-organization-1",
+    "seccion": "Source_file_organization",
+    "fase": "syn",
+    "regla": "Orden de los tokens",
+    "linea": 4,
+    "mensaje": "Token inesperado: 'import'.",
+    "codigo": "package main\n\nvar x = 1\nimport \"fmt\"\n\nfunc main() {}\n",
+    "corregido": "package main\n\nimport \"fmt\"\nvar x = 1\nvar s = fmt.Sprint(x)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "package-clause-1",
+    "seccion": "Package_clause",
+    "fase": "sem",
+    "regla": "Identificador vacío",
+    "linea": 1,
+    "mensaje": "[Identificador vacío] El nombre del paquete no puede ser '_'.",
+    "codigo": "package _\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc main() {}\n"
+  },
+  {
+    "id": "import-declarations-1",
+    "seccion": "Import_declarations",
+    "fase": "sem",
+    "regla": "Declaraciones sin usar",
+    "linea": 3,
+    "mensaje": "[Declaraciones sin usar] El paquete 'fmt' se importa pero no se usa.",
+    "codigo": "package main\n\nimport \"fmt\"\n\nfunc main() {}\n",
+    "corregido": "package main\n\nimport \"fmt\"\nvar s = fmt.Sprint(1)\n\nfunc main() {}\n"
+  },
+  {
+    "id": "package-initialization-1",
+    "seccion": "Package_initialization",
+    "fase": "sem",
+    "regla": "Inicialización",
+    "linea": 3,
+    "mensaje": "[Inicialización] Ciclo de inicialización: el valor de 'x' depende de sí mismo (x → f → x).",
+    "codigo": "package main\n\nvar x = f()\nfunc f() int { return x }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nvar x = f()\nfunc f() int { return 1 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "package-initialization-2",
+    "seccion": "Package_initialization",
+    "fase": "sem",
+    "regla": "Identificadores",
+    "linea": 4,
+    "mensaje": "[Identificadores] El identificador 'init' no ha sido declarado en este ámbito.",
+    "codigo": "package main\n\nfunc init() {}\nfunc main() { init() }\n",
+    "corregido": "package main\n\nfunc iniciar() {}\nfunc main() { iniciar() }\n"
+  },
+  {
+    "id": "program-execution-1",
+    "seccion": "Program_execution",
+    "fase": "sem",
+    "regla": "Funciones main e init",
+    "linea": 3,
+    "mensaje": "[Funciones main e init] func main no recibe parámetros ni devuelve resultados.",
+    "codigo": "package main\n\nfunc main() int { return 0 }\n",
+    "corregido": "package main\n\nfunc main() { }\n"
+  },
+  {
+    "id": "errors-1",
+    "seccion": "Errors",
+    "fase": "sem",
+    "regla": "Interfaces",
+    "linea": 4,
+    "mensaje": "[Interfaces] 'MiError' no implementa la interfaz 'error': le falta el método Error.",
+    "codigo": "package main\n\ntype MiError struct{}\nvar err error = MiError{}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype MiError struct{}\nfunc (MiError) Error() string { return \"falló\" }\nvar err error = MiError{}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "string-literals-2",
+    "seccion": "String_literals",
+    "fase": "lex",
+    "regla": "Cadenas",
+    "linea": 3,
+    "mensaje": "Cadena cruda sin cerrar.",
+    "codigo": "package main\n\nconst s = `hola\n\nfunc main() {}\n",
+    "corregido": "package main\n\nconst s = `hola`\n\nfunc main() {}\n"
+  },
+  {
+    "id": "semicolons-2",
+    "seccion": "Semicolons",
+    "fase": "syn",
+    "regla": "Punto y coma",
+    "linea": 3,
+    "mensaje": "Faltó ';' entre dos instrucciones de la línea 3: después de '1' empieza otra con '_'.",
+    "codigo": "package main\n\nfunc main() { x := 1 _ = x }\n",
+    "corregido": "package main\n\nfunc main() { x := 1; _ = x }\n"
+  },
+  {
+    "id": "semicolons-3",
+    "seccion": "Semicolons",
+    "fase": "syn",
+    "regla": "Orden de los tokens",
+    "linea": 5,
+    "mensaje": "Token inesperado: '='.",
+    "codigo": "package main\n\nfunc main() {\n\tx := 1 +\n\t_ = x\n}\n",
+    "corregido": "package main\n\nfunc main() {\n\tx := 1 +\n\t\t2\n\t_ = x\n}\n"
+  },
+  {
+    "id": "method-declarations-3",
+    "seccion": "Method_declarations",
+    "fase": "syn",
+    "regla": "Métodos",
+    "linea": 4,
+    "mensaje": "Un método tiene exactamente un receptor entre paréntesis.",
+    "codigo": "package main\n\ntype T int\nfunc (a, b T) M() {}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype T int\nfunc (a T) M(b T) {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "type-parameter-declarations-2",
+    "seccion": "Type_parameter_declarations",
+    "fase": "syn",
+    "regla": "Genéricos",
+    "linea": 3,
+    "mensaje": "Al parámetro de tipo 'T' le falta la restricción.",
+    "codigo": "package main\n\ntype Lista[T,] []T\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype Lista[T any] []T\n\nfunc main() {}\n"
+  },
+  {
+    "id": "array-types-3",
+    "seccion": "Array_types",
+    "fase": "syn",
+    "regla": "Declaraciones de tipo",
+    "linea": 3,
+    "mensaje": "La longitud de un arreglo es una sola expresión: [N]T.",
+    "codigo": "package main\n\nfunc f(a [2, 3]int) {}\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(a [2][3]int) {}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "composite-literals-4",
+    "seccion": "Composite_literals",
+    "fase": "syn",
+    "regla": "Literales compuestos",
+    "linea": 4,
+    "mensaje": "Antes de '{' tiene que ir el tipo del literal (Persona{...}, []int{...}).",
+    "codigo": "package main\n\nfunc f() int { return 0 }\nvar x = f(){1}\n\nfunc main() {}\n",
+    "corregido": "package main\n\ntype f []int\nvar x = f{1}\n\nfunc main() {}\n"
+  },
+  {
+    "id": "short-variable-declarations-3",
+    "seccion": "Short_variable_declarations",
+    "fase": "syn",
+    "regla": "Declaración corta",
+    "linea": 3,
+    "mensaje": "A la izquierda de ':=' solo van nombres de variables nuevas.",
+    "codigo": "package main\n\nfunc f(m map[string]int) { m[\"a\"] := 1 }\n\nfunc main() {}\n",
+    "corregido": "package main\n\nfunc f(m map[string]int) { m[\"a\"] = 1 }\n\nfunc main() {}\n"
+  },
+  {
+    "id": "function-declarations-3",
+    "seccion": "Function_declarations",
+    "fase": "syn",
+    "regla": "Nivel superior",
+    "linea": 4,
+    "mensaje": "Go no permite declarar la función 'doble' dentro de otra función.",
+    "codigo": "package main\n\nfunc main() {\n\tfunc doble(n int) int { return n * 2 }\n\t_ = doble(2)\n}\n",
+    "corregido": "package main\n\nfunc doble(n int) int { return n * 2 }\nfunc main() {\n\t_ = doble(2)\n}\n"
+  },
+  {
+    "id": "suma",
+    "seccion": "Assignability",
+    "fase": "sem",
+    "regla": "Asignación de tipo",
+    "linea": 19,
+    "mensaje": "[Asignación de tipo] No se puede asignar un valor de tipo 'string' a la variable 'total' de tipo 'int'.",
+    "codigo": "package main\n\nimport \"fmt\"\n\n// sumar devuelve la suma de dos enteros\nfunc sumar(a int, b int) int {\n\treturn a + b\n}\n\nfunc main() {\n\tvar total int = 0\n\tnombre := \"Gopher\"\n\tfor i := 0; i < 5; i++ {\n\t\ttotal = sumar(total, i)\n\t}\n\tif total > 10 {\n\t\tfmt.Println(nombre, total)\n\t}\n\ttotal = \"diez\"\n\tfmt.Println(resultado)\n}",
+    "corregido": "package main\n\nimport \"fmt\"\n\n// sumar devuelve la suma de dos enteros\nfunc sumar(a int, b int) int {\n\treturn a + b\n}\n\nfunc main() {\n\tvar total int = 0\n\tnombre := \"Gopher\"\n\tfor i := 0; i < 5; i++ {\n\t\ttotal = sumar(total, i)\n\t}\n\tif total > 10 {\n\t\tfmt.Println(nombre, total)\n\t}\n\ttotal = 10\n\tfmt.Println(total)\n}"
+  },
+  {
+    "id": "lexico",
+    "seccion": "Lexical_elements",
+    "fase": "lex",
+    "regla": "Caracteres",
+    "linea": 7,
+    "mensaje": "Carácter no reconocido: '@'.",
+    "codigo": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tprecio := 25\n\tdescuento := 5 @ 2\n\tmensaje := \"Total:\n\tfmt.Println(precio - descuento)\n}",
+    "corregido": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tprecio := 25\n\tdescuento := 5 * 2\n\tmensaje := \"Total:\"\n\tfmt.Println(mensaje, precio - descuento)\n}"
+  },
+  {
+    "id": "sintaxis",
+    "seccion": "Calls",
+    "fase": "syn",
+    "regla": "Instrucción incompleta",
+    "linea": 8,
+    "mensaje": "La línea 8 quedó incompleta: termina después de '\"Mayor de edad\"' y la instrucción no está completa.",
+    "codigo": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tedad := 20\n\tif edad >= 18 {\n\t\tfmt.Println(\"Mayor de edad\"\n\t}\n\tfor i := 0; i < 3 i++ {\n\t\tfmt.Println(i)\n\t}\n}",
+    "corregido": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tedad := 20\n\tif edad >= 18 {\n\t\tfmt.Println(\"Mayor de edad\")\n\t}\n\tfor i := 0; i < 3; i++ {\n\t\tfmt.Println(i)\n\t}\n}"
+  },
+  {
+    "id": "llave",
+    "seccion": "Blocks",
+    "fase": "syn",
+    "regla": "Instrucción incompleta",
+    "linea": 7,
+    "mensaje": "Fin de archivo inesperado: el programa terminó antes de completar una instrucción.",
+    "codigo": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tnombre := \"Ana\"\n\tfmt.Println(\"Hola,\", nombre)\n",
+    "corregido": "package main\n\nimport \"fmt\"\n\nfunc main() {\n\tnombre := \"Ana\"\n\tfmt.Println(\"Hola,\", nombre)\n}\n"
+  },
+  {
+    "id": "paridad",
+    "seccion": "If_statements",
+    "fase": "sem",
+    "regla": "Estructuras de control",
+    "linea": 16,
+    "mensaje": "[Estructuras de control] La condición de la estructura 'if' debe ser de tipo 'bool', pero se recibió 'int'.",
+    "codigo": "package main\n\nimport \"fmt\"\n\nfunc esPar(n int) bool {\n\treturn n % 2 == 0\n}\n\nfunc main() {\n\tcontador := 0\n\tfor i := 1; i <= 10; i++ {\n\t\tif esPar(i) {\n\t\t\tcontador++\n\t\t}\n\t}\n\tif contador {\n\t\tfmt.Println(\"Hay pares\")\n\t}\n}",
+    "corregido": "package main\n\nimport \"fmt\"\n\nfunc esPar(n int) bool {\n\treturn n % 2 == 0\n}\n\nfunc main() {\n\tcontador := 0\n\tfor i := 1; i <= 10; i++ {\n\t\tif esPar(i) {\n\t\t\tcontador++\n\t\t}\n\t}\n\tif contador > 0 {\n\t\tfmt.Println(\"Hay pares\")\n\t}\n}"
+  },
+  {
+    "id": "ambitos",
+    "seccion": "Declarations_and_scope",
+    "fase": "sem",
+    "regla": "Identificadores",
+    "linea": 17,
+    "mensaje": "[Identificadores] El identificador 'mensaje' no ha sido declarado en este ámbito.",
+    "codigo": "package main\n\nimport \"fmt\"\n\nfunc dividir(a float64, b float64) (float64, bool) {\n\tif b == 0 {\n\t\treturn 0.0, false\n\t}\n\treturn a / b, true\n}\n\nfunc main() {\n    ok := true\n    if ok {\n        mensaje := \"Resultado:\"\n    }\n    fmt.Println(mensaje)\n    var total float64 = dividir(8, 2)\n    fmt.Println(total)\n}",
+    "corregido": "package main\n\nimport \"fmt\"\n\nfunc dividir(a float64, b float64) (float64, bool) {\n\tif b == 0 {\n\t\treturn 0.0, false\n\t}\n\treturn a / b, true\n}\n\nfunc main() {\n    ok := true\n    mensaje := \"\"\n    if ok {\n        mensaje = \"Resultado:\"\n    }\n    fmt.Println(mensaje)\n    total, _ := dividir(8, 2)\n    fmt.Println(total)\n}"
+  }
+]

@@ -35,7 +35,7 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
           cache-dependency-path: backend/requirements.txt
-      # test_ejemplos.py lee frontend/src/datos/ejemplos.js con Node.
+      # test_ejemplos.py y test_especificacion.py leen los datos del frontend con Node.
       - uses: actions/setup-node@v4
         with:
           node-version: 24

@@ -1,10 +1,11 @@
 """La vista Documentación dice la verdad: sus citas, sus ejemplos y sus mensajes.
 
 Se lee frontend/src/datos/especificacion.js (con Node). Cada ejemplo válido
-pasa las tres fases; cada ejemplo con error se rechaza en la fase y con el
-mensaje que muestra la página. Con Go instalado se comprueba además que cada
+pasa las tres fases; los que tienen error son casos del catálogo, que revisa
+test_catalogo.py, y aquí se comprueba que estén enlazados a su sección. Con Go
+instalado se comprueba además que cada
 cita esté tal cual en la especificación, que no falte ninguna sección y que
-el compilador acepte y rechace los mismos ejemplos.
+el compilador acepte los ejemplos válidos.
 """
 
 import html
@@ -12,19 +13,23 @@ import json
 import re
 import shutil
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
 import servicio
 
+from .compilador import VERSION, rechazados
+from .test_catalogo import CASOS
+
 DATOS_JS = Path(__file__).resolve().parents[2] / "frontend" / "src" / "datos" / "especificacion.js"
 
 _LECTOR = """
 const m = await import(process.argv[1]);
-const ejemplos = m.CAPITULOS.flatMap(c => c.secciones).flatMap(s => s.puntos.flatMap((p, i) =>
-  ['bien', 'mal'].filter(k => p[k]).map(k => ({id:`${s.id}-${i}-${k}`, valido:k === 'bien', codigo:m.programa(p, k), fase:p.fase, error:p.error}))));
-console.log(JSON.stringify({espec:m.ESPEC, capitulos:m.CAPITULOS, ejemplos}));
+const c = await import(new URL('catalogo.js', process.argv[1]));
+const puntos = m.CAPITULOS.flatMap(c => c.secciones).flatMap(s => s.puntos.map((p, i) => ({...p, id:`${s.id}-${i}`, seccion:s.id})));
+const ejemplos = puntos.filter(p => p.bien).map(p => ({id:p.id, codigo:m.programa(p)}));
+const casos = puntos.filter(p => p.caso).map(p => ({seccion:p.seccion, caso:c.buscarCaso(p.caso)}));
+console.log(JSON.stringify({espec:m.ESPEC, capitulos:m.CAPITULOS, ejemplos, casos}));
 """
 
 
@@ -53,19 +58,28 @@ class PruebasDocumentacion(unittest.TestCase):
         salida = subprocess.run(["node", "--input-type=module", "-e", _LECTOR, DATOS_JS.as_uri()],
                                 capture_output=True, text=True, check=True, timeout=30).stdout
         datos = json.loads(salida)
-        cls.espec, cls.ejemplos = datos["espec"], datos["ejemplos"]
+        cls.espec, cls.ejemplos, cls.casos = datos["espec"], datos["ejemplos"], datos["casos"]
         cls.secciones = [s for c in datos["capitulos"] for s in c["secciones"]]
 
     def test_ejemplos_contra_el_analizador(self):
-        self.assertGreater(len(self.ejemplos), 200)
+        self.assertGreater(len(self.ejemplos), 100)
         for ej in self.ejemplos:
             with self.subTest(ej["id"]):
                 fases = servicio.analizar(ej["codigo"], "main.go", escribir_logs=False)["fases"]
-                errores = [(f, e["mensaje"]) for f in servicio.FASES for e in fases[f]["errores"]]
-                if ej["valido"]:
-                    self.assertEqual(errores, [])
-                else:
-                    self.assertEqual(errores[:1], [(ej["fase"], ej["error"])])
+                self.assertEqual([e["mensaje"] for f in fases.values() for e in f["errores"]], [])
+
+    def test_casos_en_su_seccion(self):
+        """La página muestra un solo mensaje por caso: tiene que ser el primero que ve quien lo analiza."""
+        self.assertGreater(len(self.casos), 100)
+        ids = {s["id"] for s in self.secciones}
+        for c in CASOS:
+            self.assertIn(c["seccion"], ids, c["id"])
+        for enlace in self.casos:
+            caso = enlace["caso"]
+            with self.subTest(caso["id"]):
+                self.assertEqual(caso["seccion"], enlace["seccion"])
+                fases = servicio.analizar(caso["codigo"], "main.go", escribir_logs=False)["fases"]
+                self.assertEqual(fases[caso["fase"]]["errores"][0]["mensaje"], caso["mensaje"])
 
     def test_citas_textuales_y_secciones_completas(self):
         oficial = _especificacion()
@@ -83,28 +97,8 @@ class PruebasDocumentacion(unittest.TestCase):
         self.assertEqual({s["id"] for s in self.secciones}, set(cuerpo) - {"Introduction"})
 
     def test_ejemplos_contra_el_compilador(self):
-        """Un paquete por ejemplo y un solo `go build` para todos: el compilador nombra los que fallan."""
-        if not shutil.which("go"):
-            self.skipTest("se necesita Go para comparar")
-        version = subprocess.run(["go", "env", "GOVERSION"], capture_output=True, text=True).stdout.strip()
-        if not version.startswith(self.espec["version"]):
-            self.skipTest(f"Go instalado ({version}) no es {self.espec['version']}")
-        with tempfile.TemporaryDirectory() as carpeta:
-            Path(carpeta, "go.mod").write_text(f"module x\n\ngo {self.espec['version'][2:]}\n", encoding="utf-8")
-            for i, ej in enumerate(self.ejemplos):
-                Path(carpeta, f"e{i}").mkdir()
-                Path(carpeta, f"e{i}", "main.go").write_text(ej["codigo"], encoding="utf-8")
-            # Los que ni siquiera se pueden cargar (un comentario abierto, un import tardío) detendrían a los demás.
-            lista = subprocess.run(["go", "list", "-e", "-buildvcs=false", "-f", "{{.Dir}} {{if .Error}}mal{{else}}bien{{end}}", "./..."],
-                                   cwd=carpeta, capture_output=True, text=True).stdout.splitlines()
-            estado = {Path(ruta).name: e for ruta, e in (linea.rsplit(" ", 1) for linea in lista)}
-            compilables = [f"./{d}" for d, e in estado.items() if e == "bien"]
-            r = subprocess.run(["go", "build", "-buildvcs=false", *compilables], cwd=carpeta, capture_output=True, text=True)
-        self.assertEqual(len(estado), len(self.ejemplos))
-        fallan = {int(d[1:]) for d, e in estado.items() if e == "mal"}
-        fallan |= {int(i) for i in re.findall(r"^e(\d+)/main\.go:", r.stderr, re.M)}
-        self.assertEqual({self.ejemplos[i]["id"] for i in fallan},
-                         {ej["id"] for ej in self.ejemplos if not ej["valido"]}, r.stderr[:1500])
+        self.assertEqual(self.espec["version"], VERSION)
+        self.assertEqual(rechazados({ej["id"]: ej["codigo"] for ej in self.ejemplos}), set())
 
     def test_criba_de_primos_de_la_especificacion(self):
         """El programa de §An example package, leído del documento oficial."""

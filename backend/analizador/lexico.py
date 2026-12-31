@@ -26,6 +26,7 @@ import unicodedata
 import ply.lex as lex
 
 from .modelos import ErrorAnalisis, Token, columna
+from .reglas import R_CADENA, R_CARACTER, R_COMENT, R_NUMERO, R_RUNA
 from .punto_y_coma import LexerConPuntoYComa
 
 # ===========================================================================
@@ -74,7 +75,7 @@ tokens: list[str] = [
 ]
 
 
-def _error(t, mensaje: str, sugerencia: str, pos: int | None = None) -> None:
+def _error(t, regla: str, mensaje: str, sugerencia: str, pos: int | None = None) -> None:
     """Registra un error léxico sin detener el análisis.
 
     Por defecto va en la posición de `t`; `pos` (absoluta, dentro del lexema
@@ -88,6 +89,7 @@ def _error(t, mensaje: str, sugerencia: str, pos: int | None = None) -> None:
         columna=columna(datos, pos),
         mensaje=mensaje,
         sugerencia=sugerencia,
+        regla=regla,
     ))
 
 
@@ -115,7 +117,7 @@ def _revisar_ilegales(t) -> None:
     por t_error, así que se revisan aparte.
     """
     for m in _RE_ILEGAL.finditer(t.value):
-        _error(t, *_diagnosticar_caracter(m.group()), pos=t.lexpos + m.start())
+        _error(t, R_CARACTER, *_diagnosticar_caracter(m.group()), pos=t.lexpos + m.start())
 
 
 # ===========================================================================
@@ -136,7 +138,7 @@ def t_BOM(t):
     # Los editores de Windows suelen poner un BOM al inicio; Go lo ignora
     # solo ahí.
     if t.lexpos != 0:
-        _error(t, *_diagnosticar_caracter(t.value))
+        _error(t, R_CARACTER, *_diagnosticar_caracter(t.value))
 
 
 # ===========================================================================
@@ -155,7 +157,7 @@ def t_COMENTARIO_BLOQUE(t):
 def t_COMENTARIO_SIN_CERRAR(t):
     r"/\*[\s\S]*"
     # Solo llega aquí si no hubo '*/': se come hasta el final del archivo.
-    _error(t, "Comentario de varias líneas sin cerrar.",
+    _error(t, R_COMENT, "Comentario de varias líneas sin cerrar.",
            "Cierra el comentario con */ o usa // si es de una sola línea.")
     _revisar_ilegales(t)
     t.lexer.lineno += t.value.count("\n")
@@ -233,7 +235,7 @@ def t_ENTERO(t):
     elif not _RE_ENTERO.fullmatch(t.value):
         # Como go/scanner, el número mal formado sigue siendo un token: así
         # se inserta el ';' tras él y el sintáctico no da errores de más.
-        _error(t, *_diagnosticar_numero(t.value))
+        _error(t, R_NUMERO, *_diagnosticar_numero(t.value))
     return t
 
 
@@ -298,12 +300,12 @@ def t_RUNA(t):
     _revisar_ilegales(t)
     unidades, error = _revisar_escapes(t.value[1:-1], "'")
     if error:
-        _error(t, *error)
+        _error(t, R_RUNA, *error)
     elif unidades == 0:
-        _error(t, "Runa vacía: ''.",
+        _error(t, R_RUNA, "Runa vacía: ''.",
                'Una runa lleva exactamente un carácter (\'a\'); para texto vacío usa "".')
     elif unidades > 1:
-        _error(t, f"Una runa lleva un solo carácter: {t.value}.",
+        _error(t, R_RUNA, f"Una runa lleva un solo carácter: {t.value}.",
                f'Para texto usa comillas dobles: "{t.value[1:-1]}".')
     return t
 
@@ -311,7 +313,7 @@ def t_RUNA(t):
 def t_RUNA_SIN_CERRAR(t):
     r"'(?:[^'\\\n]|\\[^\n])*\\?"
     # El \\? final absorbe una barra suelta al final de la línea, como en las cadenas.
-    _error(t, "Runa sin cerrar.", "Agrega una comilla simple (') después del carácter: 'a'.")
+    _error(t, R_RUNA, "Runa sin cerrar.", "Agrega una comilla simple (') después del carácter: 'a'.")
     _revisar_ilegales(t)
     t.type = "RUNA"
     return t
@@ -322,7 +324,7 @@ def t_CADENA(t):
     _revisar_ilegales(t)
     _, error = _revisar_escapes(t.value[1:-1], '"')
     if error:
-        _error(t, *error)
+        _error(t, R_CADENA, *error)
     return t
 
 
@@ -330,7 +332,7 @@ def t_CADENA_SIN_CERRAR(t):
     r'"(?:[^"\\\n]|\\[^\n])*\\?'
     # El \\? final absorbe una barra suelta al final de la línea; sin él, `"fin\`
     # daría además un segundo error por el carácter '\'.
-    _error(t, "Cadena de texto sin cerrar.",
+    _error(t, R_CADENA, "Cadena de texto sin cerrar.",
            'Agrega una comilla doble (") al final del texto, en la misma línea.')
     _revisar_ilegales(t)
     t.type = "CADENA"
@@ -352,7 +354,7 @@ def t_CADENA_CRUDA(t):
 
 def t_CADENA_CRUDA_SIN_CERRAR(t):
     r"`[^`]*"
-    _error(t, "Cadena cruda sin cerrar.", "Cierra la cadena con otro acento grave (`).")
+    _error(t, R_CADENA, "Cadena cruda sin cerrar.", "Cierra la cadena con otro acento grave (`).")
     _revisar_ilegales(t)
     t.lexer.lineno += t.value.count("\n")
     t.type = "CADENA"
@@ -373,7 +375,7 @@ def t_ID(t):
     for caracter in t.value:
         categoria = unicodedata.category(caracter)
         if caracter != "_" and categoria not in _CATEGORIAS_LETRA and categoria != "Nd":
-            _error(t, f"El carácter '{caracter}' no puede ir en un nombre.",
+            _error(t, R_CARACTER, f"El carácter '{caracter}' no puede ir en un nombre.",
                    "Un nombre solo lleva letras, dígitos y '_'.")
             break
     # Se captura la palabra completa y luego se consulta el diccionario: así
@@ -463,7 +465,7 @@ def t_error(t):
     else:
         mensaje = f"Carácter no reconocido: '{caracter}'."
         sugerencia = _SUGERENCIAS_CARACTER.get(caracter, "Bórralo o reemplázalo por un símbolo válido de Go.")
-    _error(t, mensaje, sugerencia)
+    _error(t, R_CARACTER, mensaje, sugerencia)
     t.lexer.skip(1)
 
 

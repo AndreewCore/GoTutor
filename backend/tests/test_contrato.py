@@ -11,7 +11,7 @@ import servicio
 from analizador.modelos import ErrorAnalisis, Nodo, Simbolo, Token, a_dict, columna
 
 CAMPOS_TOKEN = {"tipo", "valor", "linea", "columna"}
-CAMPOS_ERROR = {"fase", "linea", "columna", "mensaje", "sugerencia"}
+CAMPOS_ERROR = {"fase", "linea", "columna", "mensaje", "sugerencia", "regla"}
 CAMPOS_NODO = {"tipo", "dato", "linea", "hijos", "error"}
 CAMPOS_SIMBOLO = {"nombre", "tipo", "categoria", "ambito", "linea", "usos", "error"}
 CAMPOS_RESPUESTA = {"archivo", "fases", "tokens", "ast", "simbolos", "logs"}

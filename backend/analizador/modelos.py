@@ -31,6 +31,7 @@ class ErrorAnalisis:
     columna: int
     mensaje: str  # qué está mal, p. ej. "Carácter no reconocido: '@'."
     sugerencia: str = ""  # cómo arreglarlo, p. ej. "Para multiplicar usa *."
+    regla: str = ""  # nombre de reglas.py, p. ej. "Caracteres"; no cambia aunque cambie el mensaje
 
 
 @dataclass

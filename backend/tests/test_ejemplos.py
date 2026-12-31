@@ -1,8 +1,8 @@
 """Los ejemplos de la interfaz como casos de prueba del analizador.
 
 Se leen de frontend/src/datos/ejemplos.js (con Node) para que la vista
-Ejemplos y estas pruebas no se desincronicen. Cada ejemplo declara la fase y
-la línea del error que enseña; la prueba exige que las fases anteriores
+Ejemplos y estas pruebas no se desincronicen. Cada ejemplo toma del catálogo la
+fase y la línea del error que enseña; la prueba exige que las fases anteriores
 terminen en "ok" y que esa fase reporte un error en esa línea.
 
 Mientras una fase necesaria siga sin implementar, su caso se marca como

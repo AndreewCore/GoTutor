@@ -15,6 +15,7 @@ import traceback
 
 from analizador.lexico import analizar_lexico
 from analizador.modelos import ErrorAnalisis, Nodo, a_dict
+from analizador.reglas import R_INTERNO, R_LIMITE
 from analizador.semantico import analizar_semantico
 from analizador.sintactico import analizar_sintactico
 
@@ -33,7 +34,7 @@ def _demasiado_anidado(linea: int, columna: int = 1) -> ErrorAnalisis:
     return ErrorAnalisis(
         "syn", linea, columna,
         "El programa tiene demasiados niveles anidados para analizarlo.",
-        "Divide la expresión en variables o separa los bloques en funciones.",
+        "Divide la expresión en variables o separa los bloques en funciones.", R_LIMITE,
     )
 
 
@@ -56,7 +57,7 @@ def _recortar(errores: list[ErrorAnalisis]) -> list[ErrorAnalisis]:
     return errores[:MAX_ERRORES] + [ErrorAnalisis(
         siguiente.fase, siguiente.linea, siguiente.columna,
         f"Hay {len(errores) - MAX_ERRORES} errores más que no se muestran.",
-        "Corrige los primeros y vuelve a analizar.",
+        "Corrige los primeros y vuelve a analizar.", R_LIMITE,
     )]
 
 
@@ -85,6 +86,7 @@ def _ejecutar(fase: str, funcion, *args):
             columna=1,
             mensaje=f"Error interno en {ARCHIVO_DE_FASE[fase]}: {type(exc).__name__}: {exc}",
             sugerencia="Revisa la consola del servidor Flask para ver el traceback completo.",
+            regla=R_INTERNO,
         )
         return "fallo", None, [aviso]
     return ("error" if errores else "ok"), resultado, list(errores)
@@ -107,7 +109,7 @@ def analizar(codigo: str, archivo: str = "main.go", escribir_logs: bool = True) 
         errores.append(ErrorAnalisis(
             "lex", sobra.linea, sobra.columna,
             f"El programa tiene más de {MAX_TOKENS} tokens, el máximo que se analiza.",
-            "Analiza el programa por partes.",
+            "Analiza el programa por partes.", R_LIMITE,
         ))
     fases["lex"] = {"estado": estado, "errores": errores}
 
