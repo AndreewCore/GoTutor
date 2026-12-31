@@ -12,7 +12,7 @@ from analizador.modelos import ErrorAnalisis, Nodo, Simbolo, Token, a_dict, colu
 
 CAMPOS_TOKEN = {"tipo", "valor", "linea", "columna"}
 CAMPOS_ERROR = {"fase", "linea", "columna", "mensaje", "sugerencia", "regla"}
-CAMPOS_NODO = {"tipo", "dato", "linea", "hijos", "error"}
+CAMPOS_NODO = {"tipo", "dato", "linea", "hijos", "error", "columna", "desde", "hasta"}
 CAMPOS_SIMBOLO = {"nombre", "tipo", "categoria", "ambito", "linea", "usos", "error"}
 CAMPOS_RESPUESTA = {"archivo", "fases", "tokens", "ast", "simbolos", "logs"}
 ESTADOS = {"ok", "error", "pendiente", "no_impl", "fallo"}

@@ -404,11 +404,17 @@ usar otro nombre: `GOTUTOR_USUARIO_GIT=MiUsuario python app.py`, o
     "sem": {"estado": "pendiente", "errores": []}
   },
   "tokens":   [{"tipo": "PACKAGE", "valor": "package", "linea": 1, "columna": 1}],
-  "ast":      {"tipo": "Program", "dato": "", "linea": 1, "hijos": [], "error": null},
+  "ast":      {"tipo": "Program", "dato": "", "linea": 1, "columna": 1,
+               "desde": 0, "hasta": 2, "hijos": [], "error": null},
   "simbolos": null,
   "logs":     ["logs/lexico-AndreewCore-02-11-2026-14h05.txt"]
 }
 ```
+
+En cada nodo del árbol, `desde` y `hasta` son los índices en `tokens` del primer y
+el último token que abarca, y `columna` es la del primero de ellos que está en
+`linea`. Un nodo sin texto (la condición que falta en `for ;; {`) los trae en
+`null`, con columna 0. El rango de un hijo siempre cabe en el de su padre.
 
 Los estados posibles son `ok`, `error`, `pendiente` (una fase anterior falló),
 `no_impl` y `fallo` (excepción de Python). Pasar los tokens o el anidamiento
