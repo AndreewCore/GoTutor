@@ -39,6 +39,10 @@ class Nodo:
     """Nodo del árbol sintáctico que dibuja la interfaz.
 
     `error` marca el nodo en rojo: pon la fase ("syn" o "sem") que lo encontró.
+    `desde` y `hasta` son los índices, en la lista de tokens, del primero y el
+    último que abarca; quedan en None si el nodo no tiene texto (la condición
+    que falta en `for ;; {`). El rango de un hijo cabe en el de su padre.
+    `columna` es la del primer token del nodo que está en `linea`.
     """
 
     tipo: str  # p. ej. "FuncDecl", "IfStmt", "BinaryExpr", "Ident"
@@ -46,6 +50,9 @@ class Nodo:
     linea: int = 0
     hijos: list[Nodo] = field(default_factory=list)
     error: Fase | None = None
+    columna: int = 0
+    desde: int | None = None
+    hasta: int | None = None
 
 
 @dataclass

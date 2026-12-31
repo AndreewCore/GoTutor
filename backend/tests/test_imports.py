@@ -14,7 +14,7 @@ from pathlib import Path
 BACKEND = Path(__file__).resolve().parent.parent
 ARCHIVOS = [*sorted((BACKEND / "analizador").rglob("*.py")), BACKEND / "servicio.py", BACKEND / "trabajador.py"]
 
-PERMITIDOS = {"__future__", "copy", "dataclasses", "decimal", "fractions", "functools", "json", "os", "pathlib",
+PERMITIDOS = {"__future__", "bisect", "copy", "dataclasses", "decimal", "fractions", "functools", "json", "os", "pathlib",
               "ply", "re", "resource", "sys", "traceback", "typing", "unicodedata",
               "analizador", "servicio", "bitacora"}
 # `os` también lanza procesos: solo se admite para leer variables y rutas.

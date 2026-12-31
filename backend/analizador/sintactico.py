@@ -64,7 +64,8 @@ rechaza.
 
 import os
 import sys
-from functools import cache
+from bisect import bisect_left
+from functools import cache, wraps
 
 import ply.yacc as yacc
 
@@ -88,6 +89,9 @@ _errores: list[ErrorAnalisis] = []
 # final están fuera de un type switch.
 _guardas: list[Nodo] = []
 
+# Los nodos creados en la reducción en curso, a los que falta ubicar (ver _ubicar).
+_nuevos: list[Nodo] = []
+
 # Sin esto PLY toma como símbolo inicial la primera regla del archivo.
 start = "programa"
 
@@ -95,6 +99,73 @@ start = "programa"
 # ===========================================================================
 # Utilidades para armar el árbol y reportar
 # ===========================================================================
+
+def _nodo(tipo: str, dato: str = "", linea: int = 0, hijos=(), error=None,
+          rango: tuple[int, int] | None = None) -> Nodo:
+    """Crea un nodo del árbol; `rango` son los índices de su primer y último token.
+
+    Sin `rango`, el nodo que devuelve la regla cubre la regla entera, y uno
+    auxiliar (Lhs, Params, Fun...) cubre lo que cubran sus hijos.
+    """
+    n = Nodo(tipo, dato, linea, list(hijos), error)
+    if rango is not None:
+        n.desde, n.hasta = rango
+    _nuevos.append(n)
+    return n
+
+
+def _unir(*rangos) -> tuple[int, int] | None:
+    """El rango que abarca a los dados; los None no cuentan."""
+    con_texto = [r for r in rangos if r is not None]
+    if not con_texto:
+        return None
+    return min(r[0] for r in con_texto), max(r[1] for r in con_texto)
+
+
+def _rango_nodo(n: Nodo) -> tuple[int, int] | None:
+    """Rango de tokens de un nodo ya ubicado, o None si no tiene texto."""
+    return None if n.desde is None else (n.desde, n.hasta)
+
+
+def _rango_simbolo(s) -> tuple[int, int] | None:
+    """Rango de un símbolo de PLY: un token, un no terminal ya reducido o `error`."""
+    if hasattr(s, "rango"):
+        return s.rango
+    # Tras una recuperación, `error` guarda en su valor el token que falló.
+    i = getattr(s.value if s.type == "error" else s, "indice", None)
+    return None if i is None else (i, i)
+
+
+def _rango(p, i: int, j: int | None = None) -> tuple[int, int] | None:
+    """Rango que cubren los símbolos `i` a `j` (o solo `i`) de la regla actual."""
+    return _unir(*(_rango_simbolo(s) for s in p.slice[i:(j or i) + 1]))
+
+
+def _ubicar(regla):
+    """Envuelve una función p_... para ubicar los nodos que crea.
+
+    Se hace aquí y no en cada regla porque PLY ya sabe qué símbolos abarca la
+    reducción; las reglas solo dan `rango` cuando un nodo cubre menos que eso.
+    """
+    @wraps(regla)
+    def con_rango(p):
+        _nuevos.clear()
+        regla(p)
+        total = _rango(p, 1, len(p) - 1) if len(p) > 1 else None
+        p.slice[0].rango = total
+        if not _nuevos:
+            return
+        salida = p[0] if isinstance(p[0], list) else [p[0]]
+        devueltos = {id(x) for x in salida}
+        # Los hijos se crean antes que el padre, así que ya están ubicados.
+        for n in _nuevos:
+            propio = _rango_nodo(n) or (total if id(n) in devueltos else None)
+            rango = _unir(propio, *map(_rango_nodo, n.hijos))
+            if rango is not None:
+                n.desde, n.hasta = rango
+                n.columna = _memoria.columna_en(n.linea, *rango)
+    return con_rango
+
 
 def _error(linea: int, col: int, regla: str, mensaje: str, sugerencia: str) -> None:
     """Registra un error sintáctico en `_errores`."""
@@ -125,14 +196,15 @@ def _texto_expr(e: Nodo) -> str:
     return "…"
 
 
-def _tipo(texto: str, linea: int, hijos=(), clase: str = "nombre") -> Nodo:
+def _tipo(texto: str, linea: int, hijos=(), clase: str = "nombre",
+          rango: tuple[int, int] | None = None) -> Nodo:
     """Nodo Type con el texto completo del tipo.
 
     `clase` (nombre, generico, arreglo, slice, puntero, func, chan, struct,
     interfaz, union, tilde o variadico) le dice al semántico cómo leer los
     hijos sin interpretar el texto; no se dibuja en el árbol.
     """
-    t = Nodo("Type", texto, linea, list(hijos))
+    t = _nodo("Type", texto, linea, hijos, rango=rango)
     t.clase = clase
     return t
 
@@ -169,8 +241,8 @@ def p_coma_opc(p):
 
 def p_programa(p):
     """programa : PACKAGE ID PUNTO_COMA importaciones declaraciones"""
-    p[0] = Nodo("Program", "", p.lineno(1),
-                [Nodo("PackageClause", p[2], p.lineno(1)), *p[4], *p[5]])
+    p[0] = _nodo("Program", "", p.lineno(1),
+                [_nodo("PackageClause", p[2], p.lineno(1), rango=_rango(p, 1, 2)), *p[4], *p[5]])
 
 
 def p_importaciones(p):
@@ -180,9 +252,22 @@ def p_importaciones(p):
     if len(p) == 2:
         p[0] = []
     elif len(p) == 5:
+        _incluir(p, 2, p[3])
         p[0] = p[1] + [p[3]]
     else:
         p[0] = p[1] + p[4]
+
+
+def _abarcar(n: Nodo, rango: tuple[int, int] | None) -> Nodo:
+    """Extiende el rango de `n` para que cubra también `rango` y lo devuelve."""
+    n.desde, n.hasta = _unir(rango, _rango_nodo(n))
+    n.columna = _memoria.columna_en(n.linea, n.desde, n.hasta)
+    return n
+
+
+def _incluir(p, i: int, n: Nodo) -> None:
+    """Extiende `n` para que también cubra el símbolo `i` (la palabra import o type)."""
+    _abarcar(n, _rango(p, i))
 
 
 def p_specs_import(p):
@@ -203,10 +288,11 @@ def p_spec_import(p):
                    | ID CADENA
                    | PUNTO CADENA"""
     if len(p) == 2:
-        p[0] = Nodo("ImportDecl", p[1], p.lineno(1))
+        p[0] = _nodo("ImportDecl", p[1], p.lineno(1))
     else:
         # Alias, '.' (importa los nombres sin prefijo) o '_' (solo sus efectos).
-        p[0] = Nodo("ImportDecl", p[2], p.lineno(1), [Nodo("Name", p[1], p.lineno(1))])
+        p[0] = _nodo("ImportDecl", p[2], p.lineno(1),
+                     [_nodo("Name", p[1], p.lineno(1), rango=_rango(p, 1))])
 
 
 def p_declaraciones(p):
@@ -264,7 +350,7 @@ def p_decl_const(p):
     for iota, s in enumerate(specs):
         if s["valores"] is not None:
             anterior = s
-        for posicion, n in enumerate(_armar_spec("const", s, linea)):
+        for posicion, n in enumerate(_armar_spec("const", s, linea, _rango(p, 1))):
             n.iota = iota
             if s["valores"] is None and anterior is not None:
                 # El nombre en la posición i repite la expresión i de la anterior.
@@ -294,7 +380,7 @@ def p_spec_const(p):
     tipo = p[2] if len(p) in (3, 5) else None
     valores = p[len(p) - 1] if len(p) in (4, 5) else None
     p[0] = {"nombres": p[1], "tipo": tipo, "valores": valores,
-            "columna": columna(_memoria.lexer.lexdata, p.lexpos(1))}
+            "columna": columna(_memoria.lexer.lexdata, p.lexpos(1)), "rango": _rango(p, 1, len(p) - 1)}
 
 
 def p_decl_var(p):
@@ -302,7 +388,7 @@ def p_decl_var(p):
                 | VAR PAREN_IZQ specs_var PAREN_DER"""
     specs = [p[2]] if len(p) == 3 else p[3]
     linea = p.lineno(1) if len(p) == 3 else None
-    p[0] = [n for s in specs for n in _armar_spec("var", s, linea)]
+    p[0] = [n for s in specs for n in _armar_spec("var", s, linea, _rango(p, 1))]
 
 
 def p_specs_var(p):
@@ -325,39 +411,44 @@ def p_spec_var(p):
     tipo = p[2] if p.slice[2].type == "tipo" else None
     valores = p[len(p) - 1] if p.slice[len(p) - 2].type == "ASIGNA" else None
     p[0] = {"nombres": p[1], "tipo": tipo, "valores": valores,
-            "columna": columna(_memoria.lexer.lexdata, p.lexpos(1))}
+            "columna": columna(_memoria.lexer.lexdata, p.lexpos(1)), "rango": _rango(p, 1, len(p) - 1)}
 
 
 def p_lista_ids(p):
     """lista_ids : ID
                  | lista_ids COMA ID"""
     if len(p) == 2:
-        p[0] = [(p[1], p.lineno(1))]
+        p[0] = [(p[1], p.lineno(1), _rango(p, 1))]
     else:
-        p[0] = p[1] + [(p[3], p.lineno(3))]
+        p[0] = p[1] + [(p[3], p.lineno(3), _rango(p, 3))]
 
 
-def _armar_spec(clase: str, spec: dict, linea_decl: int | None) -> list[Nodo]:
+def _armar_spec(clase: str, spec: dict, linea_decl: int | None, palabra: tuple[int, int]) -> list[Nodo]:
     """Convierte una especificación de var/const en nodos para el semántico.
 
     Con un valor por nombre (o sin valores) sale un VarDecl/ConstDecl por
     nombre, el mismo nodo de la Tabla 11. Si no coinciden (`var a, b = f()`)
-    sale un ValueSpec con todos los nombres y valores.
+    sale un ValueSpec con todos los nombres y valores. `palabra` es el rango
+    de `var`/`const`, que forma parte del nodo cuando la declaración es una sola.
     """
     nombres, tipo, valores = spec["nombres"], spec["tipo"], spec["valores"]
     tipo_nodo = "VarDecl" if clase == "var" else "ConstDecl"
     # Fuera de un grupo, un solo nombre conserva la línea de `var`/`const`, como antes.
     linea = (lambda l: linea_decl) if linea_decl and len(nombres) == 1 else (lambda l: l)
+    # Con varios nombres, cada nodo va desde su nombre hasta su valor.
+    una_sola = linea_decl and len(nombres) == 1
+    declarados = [(n, l, _unir(palabra, r) if una_sola else r) for n, l, r in nombres]
     if valores is None:
-        return [Nodo(tipo_nodo, n, linea(l), [tipo] if tipo else []) for n, l in nombres]
+        return [_nodo(tipo_nodo, n, linea(l), [tipo] if tipo else [], rango=r) for n, l, r in declarados]
     if len(valores) == len(nombres):
-        return [Nodo(tipo_nodo, n, linea(l), [tipo, v] if tipo else [v])
-                for (n, l), v in zip(nombres, valores)]
-    hijos = [Nodo("Names", "", nombres[0][1], [Nodo("Ident", n, l) for n, l in nombres])]
+        return [_nodo(tipo_nodo, n, linea(l), [tipo, v] if tipo else [v], rango=r)
+                for (n, l, r), v in zip(declarados, valores)]
+    hijos = [_nodo("Names", "", nombres[0][1], [_nodo("Ident", n, l, rango=r) for n, l, r in nombres])]
     if tipo:
         hijos.append(tipo)
-    hijos.append(Nodo("Values", "", valores[0].linea, valores))
-    return [Nodo("ValueSpec", clase, nombres[0][1], hijos)]
+    hijos.append(_nodo("Values", "", valores[0].linea, valores))
+    rango = _unir(palabra, spec["rango"]) if linea_decl else spec["rango"]
+    return [_nodo("ValueSpec", clase, nombres[0][1], hijos, rango=rango)]
 
 
 # ===========================================================================
@@ -367,7 +458,11 @@ def _armar_spec(clase: str, spec: dict, linea_decl: int | None) -> list[Nodo]:
 def p_decl_type(p):
     """decl_type : TYPE spec_type
                  | TYPE PAREN_IZQ specs_type PAREN_DER"""
-    p[0] = [p[2]] if len(p) == 3 else p[3]
+    if len(p) == 3:
+        _incluir(p, 1, p[2])
+        p[0] = [p[2]]
+    else:
+        p[0] = p[3]
 
 
 def p_specs_type(p):
@@ -394,9 +489,9 @@ def p_spec_type(p):
         tipo = tipo.hijos[0] if tparams else tipo
     if tipo.tipo == "Type" and tipo.dato.startswith("struct{") and getattr(tipo, "es_struct", False):
         # Mismo nodo que el avance 2: el struct con sus campos como hijos.
-        p[0] = Nodo("StructDecl", p[1], p.lineno(1), [*tparams, *tipo.hijos])
+        p[0] = _nodo("StructDecl", p[1], p.lineno(1), [*tparams, *tipo.hijos])
     else:
-        p[0] = Nodo("TypeSpec", p[1], p.lineno(1), [*tparams, tipo])
+        p[0] = _nodo("TypeSpec", p[1], p.lineno(1), [*tparams, tipo])
 
 
 def p_spec_type_alias(p):
@@ -410,7 +505,7 @@ def p_spec_type_alias(p):
         if not tparams:
             _error_en(p, 5, R_ORDEN, "Token inesperado: '='.",
                       "Un alias genérico lleva parámetros con su restricción: type A[P any] = []P.")
-    p[0] = Nodo("TypeAlias", p[1], p.lineno(1), [*tparams, p[len(p) - 1]])
+    p[0] = _nodo("TypeAlias", p[1], p.lineno(1), [*tparams, p[len(p) - 1]])
 
 
 # ===========================================================================
@@ -425,13 +520,14 @@ def p_tparams(p):
 
 def p_grupo_tparam(p):
     """grupo_tparam : nombres_tparam restriccion"""
-    p[0] = [Nodo("TypeParam", n, l, [p[2]]) for n, l in p[1]]
+    p[0] = [_nodo("TypeParam", n, l, [p[2]], rango=r) for n, l, r in p[1]]
 
 
 def p_nombres_tparam(p):
     """nombres_tparam : ID
                       | nombres_tparam COMA ID"""
-    p[0] = [(p[1], p.lineno(1))] if len(p) == 2 else p[1] + [(p[3], p.lineno(3))]
+    p[0] = ([(p[1], p.lineno(1), _rango(p, 1))] if len(p) == 2
+            else p[1] + [(p[3], p.lineno(3), _rango(p, 3))])
 
 
 def p_tparams_decl(p):
@@ -463,7 +559,7 @@ def p_tparams_decl(p):
             restriccion = _tipo("any", p.lineno(1))
         else:
             restriccion = resto[0].hijos[0]
-    p[0] = [Nodo("TypeParam", nombre, p[2].linea, [restriccion]), *resto]
+    p[0] = [_nodo("TypeParam", nombre, p[2].linea, [restriccion], rango=_rango(p, 2)), *resto]
 
 
 def _tiene_tipo_claro(e: Nodo) -> bool:
@@ -486,7 +582,8 @@ def _largo_a_tparams(e: Nodo) -> list[Nodo]:
     claro = any(_tiene_tipo_claro(x.hijos[1]) for x in partes[:-1]) or any(
         _tiene_tipo_claro(h) for h in primera.hijos if primera.tipo in ("CallExpr", "BinaryExpr"))
     nombre, restriccion = _expr_a_tparam(e) if claro else (None, None)
-    return [Nodo("TypeParam", nombre, e.linea, [restriccion])] if nombre and restriccion else []
+    return ([_nodo("TypeParam", nombre, e.linea, [restriccion], rango=_rango_nodo(e))]
+            if nombre and restriccion else [])
 
 
 def p_tparam_mixto(p):
@@ -507,7 +604,7 @@ def p_tparam_mixto(p):
         return
     if p.slice[2].type == "POR":
         nombre = p[1].dato if p[1].tipo == "Ident" else None
-        restriccion = _tipo("*" + _texto(p[3]), p.lineno(2), [p[3]], "puntero")
+        restriccion = _tipo("*" + _texto(p[3]), p.lineno(2), [p[3]], "puntero", _rango(p, 2, 3))
     else:
         nombre, izq = _expr_a_tparam(p[1])
         restriccion = izq and _tipo(f"{_texto(izq)} | {_texto(p[3])}", p.lineno(2), [izq, p[3]], "union")
@@ -517,7 +614,7 @@ def p_tparam_mixto(p):
         nombre, restriccion = "_", _tipo("any", p.lineno(2))
     for termino in p[4]:
         restriccion = _tipo(f"{_texto(restriccion)} | {_texto(termino)}", p.lineno(2), [restriccion, termino], "union")
-    p[0] = [Nodo("TypeParam", nombre, p[1].linea, [restriccion])]
+    p[0] = [_nodo("TypeParam", nombre, p[1].linea, [restriccion])]
 
 
 def _expr_a_tparam(e: Nodo) -> tuple[str | None, Nodo | None]:
@@ -531,17 +628,23 @@ def _expr_a_tparam(e: Nodo) -> tuple[str | None, Nodo | None]:
     if e.tipo == "CallExpr" and e.dato and "." not in e.dato and len(e.hijos) == 1 and e.hijos[0].tipo != "Ellipsis":
         # `[P (int),]` se leyó como la llamada P(int).
         tipo = _expr_a_tipo(e.hijos[0])
-        return (e.dato, tipo) if tipo is not None else (None, None)
+        # Los paréntesis son del tipo, no de una llamada.
+        return (e.dato, _abarcar(tipo, (e.desde + 1, e.hasta))) if tipo is not None else (None, None)
     if e.tipo == "BinaryExpr" and e.dato == "*" and e.hijos[0].tipo == "Ident":
         base = _expr_a_tipo(e.hijos[1])
         if base is not None:
-            return e.hijos[0].dato, _tipo("*" + _texto(base), e.linea, [base], "puntero")
+            return e.hijos[0].dato, _tipo("*" + _texto(base), e.linea, [base], "puntero", _tras(e.hijos[0], e))
     if e.tipo == "BinaryExpr" and e.dato == "|":
         nombre, izq = _expr_a_tparam(e.hijos[0])
         der = _expr_a_tipo(e.hijos[1])
         if nombre and izq is not None and der is not None:
             return nombre, _tipo(f"{_texto(izq)} | {_texto(der)}", e.linea, [izq, der], "union")
     return None, None
+
+
+def _tras(izq: Nodo, e: Nodo) -> tuple[int, int]:
+    """Rango de lo que sigue a `izq` dentro de la binaria `e`: en `P *C`, el tipo `*C`."""
+    return izq.hasta + 1, e.hasta
 
 
 def p_tparams_tipo(p):
@@ -552,7 +655,7 @@ def p_tparams_tipo(p):
     if p.slice[1].type == "tparams_tipo":
         p[0] = p[1] + p[3]
     else:
-        p[0] = [Nodo("TypeParam", p[1], p.lineno(1), [p[2]])]
+        p[0] = [_nodo("TypeParam", p[1], p.lineno(1), [p[2]])]
 
 
 def p_restriccion(p):
@@ -586,7 +689,7 @@ def p_decl_funcion(p):
                     | FUNC ID CORCHETE_IZQ tparams coma_opc CORCHETE_DER firma cuerpo_funcion"""
     tparams = p[4] if len(p) == 9 else []
     firma, cuerpo = p[len(p) - 2], p[len(p) - 1]
-    p[0] = Nodo("FuncDecl", p[2], p.lineno(1), [*tparams, *_hijos_firma(firma), *cuerpo])
+    p[0] = _nodo("FuncDecl", p[2], p.lineno(1), [*tparams, *_hijos_firma(firma), *cuerpo])
 
 
 def p_decl_metodo(p):
@@ -600,11 +703,11 @@ def p_decl_metodo(p):
                   "Escribe el receptor así: func (p Persona) Nombre() { ... }")
     if receptores:
         r = receptores[0]
-        receptor = Nodo("Receiver", r.dato, r.linea, r.hijos)
+        receptor = _nodo("Receiver", r.dato, r.linea, r.hijos, rango=_rango_nodo(r))
     else:
-        receptor = Nodo("Receiver", "", p.lineno(1))
+        receptor = _nodo("Receiver", "", p.lineno(1), rango=_rango(p, 2))
     firma, cuerpo = p[len(p) - 2], p[len(p) - 1]
-    p[0] = Nodo("MethodDecl", p[3], p.lineno(1), [receptor, *tparams, *_hijos_firma(firma), *cuerpo])
+    p[0] = _nodo("MethodDecl", p[3], p.lineno(1), [receptor, *tparams, *_hijos_firma(firma), *cuerpo])
 
 
 def p_cuerpo_funcion(p):
@@ -617,14 +720,14 @@ def p_cuerpo_funcion(p):
 def p_firma(p):
     """firma : parametros %prec SIN_CONTINUAR
              | parametros resultado"""
-    p[0] = {"params": p[1]["params"], "resultado": p[2] if len(p) == 3 else None}
+    p[0] = {"params": p[1]["params"], "rango": p[1]["rango"], "resultado": p[2] if len(p) == 3 else None}
 
 
 def p_resultado(p):
     """resultado : tipo_sin_paren
                  | parametros"""
     if isinstance(p[1], dict):
-        p[0] = {"lista": p[1]["params"], "linea": p[1]["linea"]}
+        p[0] = {"lista": p[1]["params"], "linea": p[1]["linea"], "rango": p[1]["rango"]}
     else:
         p[0] = {"tipo": p[1], "linea": p.lineno(1)}
 
@@ -641,21 +744,21 @@ def _hijos_firma(firma: dict) -> list[Nodo]:
     if res is None:
         return list(params)
     if "tipo" in res:
-        return [*params, Nodo("Results", "", res["linea"], [res["tipo"]])]
+        return [*params, _nodo("Results", "", res["linea"], [res["tipo"]])]
     for r in res["lista"]:
         if getattr(r.hijos[0], "variadico", False):
             _error(r.linea, 1, R_PARAMS, "Un resultado no puede ser variádico (...T).",
                    "Devuelve un slice: func f() []int.")
     lista = [r if r.dato else r.hijos[0] for r in res["lista"]]
-    return [Nodo("Params", "", params[0].linea if params else res["linea"], params),
-            Nodo("Results", "", res["linea"], lista)]
+    return [_nodo("Params", "", params[0].linea if params else res["linea"], params, rango=firma["rango"]),
+            _nodo("Results", "", res["linea"], lista, rango=res["rango"])]
 
 
 def p_parametros(p):
     """parametros : PAREN_IZQ PAREN_DER
                   | PAREN_IZQ lista_param coma_opc PAREN_DER"""
     elementos = p[2] if len(p) == 5 else []
-    p[0] = {"params": _agrupar_parametros(elementos), "linea": p.lineno(1)}
+    p[0] = {"params": _agrupar_parametros(elementos), "linea": p.lineno(1), "rango": _rango(p, 1, len(p) - 1)}
 
 
 def p_lista_param(p):
@@ -670,14 +773,15 @@ def p_param(p):
              | ID PUNTOS_SUSPENSIVOS tipo
              | PUNTOS_SUSPENSIVOS tipo"""
     col = columna(_memoria.lexer.lexdata, p.lexpos(1))
+    rango = _rango(p, 1)
     if len(p) == 2:
-        p[0] = (None, p[1], p.lineno(1), col)
+        p[0] = (None, p[1], p.lineno(1), col, rango)
     elif len(p) == 3 and p.slice[1].type == "ID":
-        p[0] = (p[1], p[2], p.lineno(1), col)
+        p[0] = (p[1], p[2], p.lineno(1), col, rango)
     elif len(p) == 3:
-        p[0] = (None, _variadico(p[2], p.lineno(1)), p.lineno(1), col)
+        p[0] = (None, _variadico(p[2], p.lineno(1), _rango(p, 1, 2)), p.lineno(1), col, rango)
     else:
-        p[0] = (p[1], _variadico(p[3], p.lineno(2)), p.lineno(1), col)
+        p[0] = (p[1], _variadico(p[3], p.lineno(2), _rango(p, 2, 3)), p.lineno(1), col, rango)
 
 
 def p_param_corchete(p):
@@ -685,8 +789,8 @@ def p_param_corchete(p):
     # `a []int`, `a [N]int` o el tipo genérico sin nombre `Lista[int]`.
     nombre, tipo = p[2]
     col = columna(_memoria.lexer.lexdata, p.lexpos(1))
-    p[0] = (p[1] if nombre else None, tipo if nombre else _generico(p[1], tipo, p.lineno(1)),
-            p.lineno(1), col)
+    p[0] = (p[1] if nombre else None, tipo if nombre else _generico(p[1], tipo, p.lineno(1), _rango(p, 1, 2)),
+            p.lineno(1), col, _rango(p, 1))
 
 
 def p_nombre_y_corchetes(p):
@@ -699,14 +803,15 @@ def p_nombre_y_corchetes(p):
     # (True, tipo) o (False, argumentos de tipo).
     linea = p.lineno(1)
     if len(p) == 4:
-        t = _tipo("[]" + _texto(p[3]), linea, clase="slice")
+        t = _tipo("[]" + _texto(p[3]), linea, clase="slice", rango=_rango(p, 1, 3))
         t.elemento = p[3]
         p[0] = (True, t)
     elif len(p) == 6:
         if len(p[2]) != 1 or p[3] is not None:
             _error_en(p, 1, R_TIPOS, "La longitud de un arreglo es una sola expresión: [N]T.",
                       "Quita las comas entre los corchetes.")
-        t = _tipo(f"[{_texto_expr(p[2][0])}]{_texto(p[5])}", linea, [p[5]], "arreglo")
+        t = _tipo(f"[{_texto_expr(p[2][0])}]{_texto(p[5])}", linea, [p[5]], "arreglo",
+                  _rango(p, 1, 5))
         t.largo = p[2][0]
         p[0] = (True, t)
     else:
@@ -722,30 +827,31 @@ def _expr_a_tipo(e: Nodo) -> Nodo | None:
     if e.tipo in ("Type", "MapType"):
         return e
     if e.tipo == "Ident":
-        t = _tipo(e.dato, e.linea)
+        t = _tipo(e.dato, e.linea, rango=_rango_nodo(e))
         t.es_nombre = True
         return t
     if e.tipo == "SelectorExpr" and not e.hijos:
-        return _tipo(e.dato, e.linea)
+        return _tipo(e.dato, e.linea, rango=_rango_nodo(e))
     if e.tipo == "ParenExpr":
-        return _expr_a_tipo(e.hijos[0])
+        t = _expr_a_tipo(e.hijos[0])
+        return t and _abarcar(t, _rango_nodo(e))
     if e.tipo == "UnaryExpr" and e.dato == "*":
         base = _expr_a_tipo(e.hijos[0])
-        return _tipo("*" + _texto(base), e.linea, [base], "puntero") if base else None
+        return _tipo("*" + _texto(base), e.linea, [base], "puntero", _rango_nodo(e)) if base else None
     if e.tipo == "BinaryExpr" and e.dato == "|":
         izq, der = _expr_a_tipo(e.hijos[0]), _expr_a_tipo(e.hijos[1])
         if izq and der:
             return _tipo(f"{_texto(izq)} | {_texto(der)}", e.linea, [izq, der], "union")
         return None
     if e.tipo == "IndexExpr":
-        base = Nodo("Ident", e.dato, e.linea) if e.dato else e.hijos[0]
+        base = _nodo("Ident", e.dato, e.linea) if e.dato else e.hijos[0]
         args = e.hijos if e.dato else e.hijos[1:]
         if base.tipo in ("Ident", "SelectorExpr") and not base.hijos:
-            return _generico(base.dato, args, e.linea)
+            return _generico(base.dato, args, e.linea, _rango_nodo(e))
     return None
 
 
-def _generico(nombre: str, args: list[Nodo], linea: int) -> Nodo:
+def _generico(nombre: str, args: list[Nodo], linea: int, rango: tuple[int, int]) -> Nodo:
     """Type de un genérico instanciado (`Lista[int]`) a partir de sus argumentos."""
     tipos = []
     for a in args:
@@ -754,14 +860,14 @@ def _generico(nombre: str, args: list[Nodo], linea: int) -> Nodo:
             _error(a.linea, 1, R_GEN, f"'{_texto_expr(a)}' no es un tipo: entre los corchetes de "
                                f"'{nombre}[...]' van tipos.",
                    "Escribe tipos como argumentos: Lista[int], Par[string, bool].")
-            t = _tipo(_texto_expr(a), a.linea)
+            t = _tipo(_texto_expr(a), a.linea, rango=_rango_nodo(a))
         tipos.append(t)
-    return _tipo(f"{nombre}[{', '.join(_texto(t) for t in tipos)}]", linea, tipos, "generico")
+    return _tipo(f"{nombre}[{', '.join(_texto(t) for t in tipos)}]", linea, tipos, "generico", rango)
 
 
-def _variadico(tipo: Nodo, linea: int) -> Nodo:
+def _variadico(tipo: Nodo, linea: int, rango: tuple[int, int]) -> Nodo:
     """Tipo de un parámetro variádico `...T`."""
-    t = _tipo("..." + _texto(tipo), linea, [tipo], "variadico")
+    t = _tipo("..." + _texto(tipo), linea, [tipo], "variadico", rango)
     t.variadico = True
     return t
 
@@ -774,22 +880,22 @@ def _agrupar_parametros(elementos: list) -> list[Nodo]:
     son tipos (`func(int, string)`). Mezclar las dos formas es un error.
     """
     if not any(nombre for nombre, *_ in elementos):
-        params = [Nodo("Param", "", l, [t]) for _, t, l, _ in elementos]
+        params = [_nodo("Param", "", l, [t], rango=r) for _, t, l, _, r in elementos]
     else:
         params, pendientes = [], []
-        for nombre, tipo, linea, col in elementos:
+        for nombre, tipo, linea, col, rango in elementos:
             if nombre is None:
                 if getattr(tipo, "es_nombre", False):
-                    pendientes.append((tipo.dato, linea, col))
+                    pendientes.append((tipo.dato, linea, col, rango))
                 else:
                     _error(linea, col, R_PARAMS, f"Falta el nombre del parámetro de tipo '{_texto(tipo)}': "
                                        "si un parámetro tiene nombre, todos lo necesitan.",
                            "Ponle nombre a cada parámetro (a int, b string) o quítaselo a todos.")
                 continue
-            params += [Nodo("Param", n, l, [tipo]) for n, l, _ in pendientes]
+            params += [_nodo("Param", n, l, [tipo], rango=r) for n, l, _, r in pendientes]
             pendientes = []
-            params.append(Nodo("Param", nombre, linea, [tipo]))
-        for n, l, c in pendientes:
+            params.append(_nodo("Param", nombre, linea, [tipo], rango=rango))
+        for n, l, c, _ in pendientes:
             _error(l, c, R_PARAMS, f"Al parámetro '{n}' le falta el tipo.",
                    f"Escribe el tipo después del nombre: {n} int.")
     for param in params[:-1]:
@@ -809,8 +915,13 @@ def p_tipo(p):
     if len(p) == 2:
         p[0] = p[1]
     else:
-        p[0] = p[2]
+        p[0] = _entre_parentesis(p)
         p[0].es_nombre = False  # `(x)` es un tipo: no puede nombrar un parámetro
+
+
+def _entre_parentesis(p) -> Nodo:
+    """El tipo de `( tipo )`, que pasa a cubrir también los paréntesis."""
+    return _abarcar(p[2], _rango(p, 1, 3))
 
 
 def p_tipo_sin_paren(p):
@@ -833,7 +944,7 @@ def p_tipo_sin_paren(p):
                            | tipo_interfaz
                            | tipo_func
                            | tipo_chan"""
-    p[0] = p[1] if len(p) == 2 else p[2]
+    p[0] = p[1] if len(p) == 2 else _entre_parentesis(p)
 
 
 def p_nombre_tipo(p):
@@ -887,7 +998,7 @@ def p_slice_t(p):
 
 def p_map_t(p):
     """map_t : MAP CORCHETE_IZQ tipo CORCHETE_DER tipo"""
-    p[0] = Nodo("MapType", "map", p.lineno(1), [p[3], p[5]])
+    p[0] = _nodo("MapType", "map", p.lineno(1), [p[3], p[5]])
 
 
 def p_tipo_puntero(p):
@@ -943,7 +1054,7 @@ def p_tipo_elemento_chan(p):
     if p.slice[0].type == "tipo_chan_con_chan":
         p_tipo_chan(p)
     else:
-        p[0] = p[1] if len(p) == 2 else p[2]
+        p[0] = p[1] if len(p) == 2 else _entre_parentesis(p)
 
 
 def p_llave(p):
@@ -976,9 +1087,9 @@ def p_lista_campos(p):
 def p_campo(p):
     """campo : ID tipo_sin_corchete tag
              | ID COMA lista_ids tipo tag"""
-    nombres = [(p[1], p.lineno(1))] + (p[3] if len(p) == 6 else [])
+    nombres = [(p[1], p.lineno(1), _rango(p, 1))] + (p[3] if len(p) == 6 else [])
     tipo, tag = p[len(p) - 2], p[len(p) - 1]
-    p[0] = [Nodo("Field", n, l, [tipo, *tag]) for n, l in nombres]
+    p[0] = [_nodo("Field", n, l, [tipo, *tag], rango=r) for n, l, r in nombres]
 
 
 def p_campo_corchete(p):
@@ -986,9 +1097,10 @@ def p_campo_corchete(p):
     # `a [N]int` o el campo embebido genérico `Lista[int]` (ver nombre_y_corchetes).
     nombre, tipo = p[2]
     if nombre:
-        p[0] = [Nodo("Field", p[1], p.lineno(1), [tipo, *p[3]])]
+        p[0] = [_nodo("Field", p[1], p.lineno(1), [tipo, *p[3]])]
     else:
-        p[0] = [Nodo("Field", p[1], p.lineno(1), [_generico(p[1], tipo, p.lineno(1)), *p[3]])]
+        p[0] = [_nodo("Field", p[1], p.lineno(1),
+                      [_generico(p[1], tipo, p.lineno(1), _rango(p, 1, 2)), *p[3]])]
         p[0][0].embebido = True
 
 
@@ -998,9 +1110,9 @@ def p_campo_embebido(p):
              | POR nombre_tipo tag
              | POR tipo_generico tag"""
     # El nombre de un campo embebido es el de su tipo.
-    tipo = p[1] if len(p) == 3 else _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]], "puntero")
+    tipo = p[1] if len(p) == 3 else _tipo("*" + _texto(p[2]), p.lineno(1), [p[2]], "puntero", _rango(p, 1, 2))
     nombre = _texto(p[len(p) - 2]).split("[")[0].split(".")[-1]
-    p[0] = [Nodo("Field", nombre, p.lineno(1), [tipo, *p[len(p) - 1]])]
+    p[0] = [_nodo("Field", nombre, p.lineno(1), [tipo, *p[len(p) - 1]])]
     # `A A` (campo A de tipo A) y `A` (embebido) quedan iguales en el árbol: esta marca los distingue.
     p[0][0].embebido = True
 
@@ -1008,7 +1120,7 @@ def p_campo_embebido(p):
 def p_tag(p):
     """tag : CADENA
            | empty"""
-    p[0] = [Nodo("Tag", p[1], p.lineno(1))] if p[1] is not None else []
+    p[0] = [_nodo("Tag", p[1], p.lineno(1))] if p[1] is not None else []
 
 
 def p_tipo_interfaz(p):
@@ -1034,7 +1146,7 @@ def p_elemento_interfaz(p):
     """elemento_interfaz : ID firma
                          | restriccion"""
     if len(p) == 3:
-        p[0] = Nodo("Method", p[1] + _texto_firma(p[2]), p.lineno(1), _hijos_firma(p[2]))
+        p[0] = _nodo("Method", p[1] + _texto_firma(p[2]), p.lineno(1), _hijos_firma(p[2]))
     else:
         p[0] = p[1]
 
@@ -1069,7 +1181,7 @@ def p_expresion_binaria(p):
                  | expresion AMPERSAND expresion
                  | expresion Y_NO expresion"""
     # La tabla `precedence` del final ordena los cinco niveles.
-    p[0] = Nodo("BinaryExpr", p[2], p.lineno(2), [p[1], p[3]])
+    p[0] = _nodo("BinaryExpr", p[2], p.lineno(2), [p[1], p[3]])
 
 
 def p_unaria(p):
@@ -1083,7 +1195,7 @@ def p_unaria(p):
               | FLECHA unaria"""
     # Los unarios están por encima de todos los binarios: una regla aparte
     # evita depender de %prec.
-    p[0] = p[1] if len(p) == 2 else Nodo("UnaryExpr", p[1], p.lineno(1), [p[2]])
+    p[0] = p[1] if len(p) == 2 else _nodo("UnaryExpr", p[1], p.lineno(1), [p[2]])
 
 
 def p_primaria(p):
@@ -1098,7 +1210,7 @@ def p_operando_literal(p):
                 | IMAGINARIO
                 | RUNA
                 | CADENA"""
-    p[0] = Nodo("BasicLit", p[1], p.lineno(1))
+    p[0] = _nodo("BasicLit", p[1], p.lineno(1))
 
 
 def p_operando_nombre(p):
@@ -1107,13 +1219,13 @@ def p_operando_nombre(p):
     # del parámetro S, no un índice (que no sería una longitud constante).
     # true, false, int, float64... son identificadores predeclarados: como
     # operando son un Ident, así `float64(x)` es una llamada (como en go/ast).
-    p[0] = Nodo("Ident", p[1], p.lineno(1))
+    p[0] = _nodo("Ident", p[1], p.lineno(1))
 
 
 def p_operando_paren(p):
     """operando : PAREN_IZQ expresion PAREN_DER
                 | PAREN_IZQ tipo_arg PAREN_DER"""
-    p[0] = Nodo("ParenExpr", "()", p.lineno(1), [p[2]])
+    p[0] = _nodo("ParenExpr", "()", p.lineno(1), [p[2]])
 
 
 def p_operando_compuesto(p):
@@ -1133,7 +1245,7 @@ def p_conversion(p):
     if len(p) == 2:
         p[0] = p[1]
     else:
-        p[0] = Nodo("CallExpr", "", p.lineno(1), [Nodo("Fun", "", p.lineno(1), [p[1]]), p[3]])
+        p[0] = _nodo("CallExpr", "", p.lineno(1), [_nodo("Fun", "", p.lineno(1), [p[1]]), p[3]])
 
 
 def p_tipo_arg(p):
@@ -1158,27 +1270,27 @@ def p_selector(p):
     """primaria : primaria PUNTO ID"""
     if p[1].tipo == "Ident":
         # Forma del avance 2: `e.nombre` en un solo nodo.
-        p[0] = Nodo("SelectorExpr", f"{p[1].dato}.{p[3]}", p[1].linea)
+        p[0] = _nodo("SelectorExpr", f"{p[1].dato}.{p[3]}", p[1].linea)
     else:
-        p[0] = Nodo("SelectorExpr", "." + p[3], p.lineno(2), [p[1]])
+        p[0] = _nodo("SelectorExpr", "." + p[3], p.lineno(2), [p[1]])
 
 
 def p_expresion_metodo_literal(p):
     """primaria : struct_t PUNTO ID
                 | tipo_interfaz PUNTO ID"""
     # interface{ M() }.M: el receptor de una expresión de método puede ser un tipo literal.
-    p[0] = Nodo("SelectorExpr", "." + p[3], p.lineno(2), [p[1]])
+    p[0] = _nodo("SelectorExpr", "." + p[3], p.lineno(2), [p[1]])
 
 
 def p_asercion_tipo(p):
     """primaria : primaria PUNTO PAREN_IZQ tipo PAREN_DER"""
-    p[0] = Nodo("TypeAssertExpr", f".({_texto(p[4])})", p.lineno(2), [p[1], p[4]])
+    p[0] = _nodo("TypeAssertExpr", f".({_texto(p[4])})", p.lineno(2), [p[1], p[4]])
 
 
 def p_guarda_type_switch(p):
     """primaria : primaria PUNTO PAREN_IZQ TYPE PAREN_DER"""
-    p[0] = Nodo("TypeAssertExpr", ".(type)", p.lineno(2), [p[1]])
-    p[0].columna = columna(_memoria.lexer.lexdata, p.lexpos(2))
+    p[0] = _nodo("TypeAssertExpr", ".(type)", p.lineno(2), [p[1]])
+    p[0].columna_guarda = columna(_memoria.lexer.lexdata, p.lexpos(2))
     _guardas.append(p[0])
 
 
@@ -1186,9 +1298,9 @@ def p_indice(p):
     """primaria : primaria CORCHETE_IZQ lista_indice coma_opc CORCHETE_DER"""
     # Varios índices solo tienen sentido al instanciar un genérico: Par[string, int].
     if p[1].tipo == "Ident" and len(p[3]) == 1:
-        p[0] = Nodo("IndexExpr", p[1].dato, p[1].linea, p[3])
+        p[0] = _nodo("IndexExpr", p[1].dato, p[1].linea, p[3])
     else:
-        p[0] = Nodo("IndexExpr", "", p.lineno(2), [p[1], *p[3]])
+        p[0] = _nodo("IndexExpr", "", p.lineno(2), [p[1], *p[3]])
 
 
 def p_lista_indice(p):
@@ -1208,8 +1320,8 @@ def p_rebanado(p):
     # a[lo:hi] y a[lo:hi:max]; en la forma de tres índices, hi y max son obligatorios.
     partes = [p[3], p[5]] if len(p) == 7 else [p[3], p[5], p[7]]
     linea = p.lineno(2)
-    hijos = [p[1], *[x if x is not None else Nodo("Empty", "", linea) for x in partes]]
-    p[0] = Nodo("SliceExpr", "[:]" if len(p) == 7 else "[::]", linea, hijos)
+    hijos = [p[1], *[x if x is not None else _nodo("Empty", "", linea) for x in partes]]
+    p[0] = _nodo("SliceExpr", "[:]" if len(p) == 7 else "[::]", linea, hijos)
 
 
 def p_expresion_opc(p):
@@ -1230,8 +1342,8 @@ def _llamada(fun: Nodo, args: list[Nodo], linea: int) -> Nodo:
     primer hijo dentro de un nodo Fun y `dato` queda vacío.
     """
     if fun.tipo == "Ident" or (fun.tipo == "SelectorExpr" and not fun.hijos):
-        return Nodo("CallExpr", fun.dato, fun.linea, args)
-    return Nodo("CallExpr", "", linea, [Nodo("Fun", "", fun.linea, [fun]), *args])
+        return _nodo("CallExpr", fun.dato, fun.linea, args)
+    return _nodo("CallExpr", "", linea, [_nodo("Fun", "", fun.linea, [fun]), *args])
 
 
 def p_argumentos(p):
@@ -1243,7 +1355,8 @@ def p_argumentos(p):
     elif len(p) == 4:
         # f(xs...): el último argumento se pasa como la lista variádica.
         ultimo = p[1][-1]
-        p[0] = p[1][:-1] + [Nodo("Ellipsis", "...", ultimo.linea, [ultimo])]
+        p[0] = p[1][:-1] + [_nodo("Ellipsis", "...", ultimo.linea, [ultimo],
+                                rango=_unir(_rango_nodo(ultimo), _rango(p, 2)))]
     else:
         p[0] = p[1]
 
@@ -1267,9 +1380,9 @@ def p_lista_expr(p):
 
 def p_func_literal(p):
     """func_literal : FUNC firma llave lista_sentencias LLAVE_DER"""
-    cuerpo = Nodo("Block", "", p.lineno(3), _sin_nulos(p[4]))
+    cuerpo = _nodo("Block", "", p.lineno(3), _sin_nulos(p[4]), rango=_rango(p, 3, 5))
     cuerpo.linea_fin = p.lineno(5)
-    p[0] = Nodo("FuncLit", "func", p.lineno(1), [*_hijos_firma(p[2]), cuerpo])
+    p[0] = _nodo("FuncLit", "func", p.lineno(1), [*_hijos_firma(p[2]), cuerpo])
 
 
 # ===========================================================================
@@ -1284,7 +1397,7 @@ def p_literal_compuesto(p):
 def p_literal_arreglo_implicito(p):
     """literal_compuesto : CORCHETE_IZQ PUNTOS_SUSPENSIVOS CORCHETE_DER tipo llave cuerpo_literal LLAVE_DER"""
     # [...]T{...}: el tamaño es la cantidad de elementos.
-    p[0] = Nodo("ArrayLit", f"[...]{_texto(p[4])}", p.lineno(1), [p[4], *p[6]])
+    p[0] = _nodo("ArrayLit", f"[...]{_texto(p[4])}", p.lineno(1), [p[4], *p[6]])
     p[0].tipo_lit = None
 
 
@@ -1303,7 +1416,7 @@ def p_literal_con_nombre(p):
         texto = ""
         _error_en(p, 2, R_LIT, "Antes de '{' tiene que ir el tipo del literal (Persona{...}, []int{...}).",
                   "Revisa la expresión antes de '{'; si es el cuerpo de un bloque, falta un salto de línea o un ';'.")
-    p[0] = Nodo("CompositeLit", texto, base.linea, p[3])
+    p[0] = _nodo("CompositeLit", texto, base.linea, p[3])
     # La expresión del tipo (Persona, pkg.T, Lista[int]) para el semántico.
     p[0].base = base
 
@@ -1315,13 +1428,13 @@ def _literal(tipo: Nodo, elementos: list[Nodo]) -> Nodo:
     map[K]V → MapLit([K, V, KeyValue...]); struct{...} → CompositeLit.
     """
     if tipo.tipo == "MapType":
-        nodo = Nodo("MapLit", "", tipo.linea, [*tipo.hijos, *elementos])
+        nodo = _nodo("MapLit", "", tipo.linea, [*tipo.hijos, *elementos])
     elif tipo.dato.startswith("[]"):
-        nodo = Nodo("CompositeLit", tipo.dato, tipo.linea, elementos)
+        nodo = _nodo("CompositeLit", tipo.dato, tipo.linea, elementos)
     elif tipo.dato.startswith("["):
-        nodo = Nodo("ArrayLit", tipo.dato, tipo.linea, [tipo.hijos[0], *elementos])
+        nodo = _nodo("ArrayLit", tipo.dato, tipo.linea, [tipo.hijos[0], *elementos])
     else:
-        nodo = Nodo("CompositeLit", tipo.dato, tipo.linea, elementos)
+        nodo = _nodo("CompositeLit", tipo.dato, tipo.linea, elementos)
     # El nodo del tipo completo, que el texto de `dato` no trae (struct en línea, longitud).
     nodo.tipo_lit = tipo
     return nodo
@@ -1342,14 +1455,14 @@ def p_lista_elementos(p):
 def p_elemento(p):
     """elemento : valor_elemento
                 | valor_elemento DOS_PUNTOS valor_elemento"""
-    p[0] = p[1] if len(p) == 2 else Nodo("KeyValue", ":", p.lineno(2), [p[1], p[3]])
+    p[0] = p[1] if len(p) == 2 else _nodo("KeyValue", ":", p.lineno(2), [p[1], p[3]])
 
 
 def p_valor_elemento(p):
     """valor_elemento : expresion
                       | LLAVE_IZQ cuerpo_literal LLAVE_DER"""
     # {...} sin tipo: dentro de [][]int{{1}, {2}} el tipo se deduce del de afuera.
-    p[0] = p[1] if len(p) == 2 else Nodo("CompositeLit", "", p.lineno(1), p[2])
+    p[0] = p[1] if len(p) == 2 else _nodo("CompositeLit", "", p.lineno(1), p[2])
 
 
 # ===========================================================================
@@ -1358,7 +1471,7 @@ def p_valor_elemento(p):
 
 def p_bloque(p):
     """bloque : LLAVE_IZQ lista_sentencias LLAVE_DER"""
-    p[0] = Nodo("Block", "", p.lineno(1), _sin_nulos(p[2]))
+    p[0] = _nodo("Block", "", p.lineno(1), _sin_nulos(p[2]))
     p[0].linea_fin = p.lineno(3)  # para señalar la '}' (por ejemplo, el return que falta al final)
 
 
@@ -1405,7 +1518,7 @@ def _nodo_error(p) -> Nodo:
     if token is not None and token is _ultimo_token_error:
         token.type = "PUNTO_COMA"
     _ultimo_token_error = token
-    return Nodo("Error", "", p.lineno(1), error="syn")
+    return _nodo("Error", "", p.lineno(1), error="syn")
 
 
 def p_sentencia_error(p):
@@ -1420,14 +1533,14 @@ def p_sentencia_simple(p):
 
 def p_envio(p):
     """sentencia_simple : expresion FLECHA expresion"""
-    p[0] = Nodo("SendStmt", "<-", p.lineno(2), [p[1], p[3]])
+    p[0] = _nodo("SendStmt", "<-", p.lineno(2), [p[1], p[3]])
 
 
 def p_incremento(p):
     """sentencia_simple : expresion INCREMENTO
                         | expresion DECREMENTO"""
     # En Go son sentencias, no expresiones: no existe `y = x++`.
-    p[0] = Nodo("IncDecStmt", p[2], p[1].linea, [p[1]])
+    p[0] = _nodo("IncDecStmt", p[2], p[1].linea, [p[1]])
 
 
 def p_asignacion(p):
@@ -1438,10 +1551,10 @@ def p_asignacion(p):
                   f"Escribe una asignación por variable: x {op} 1.")
     if len(izq) == 1 and len(der) == 1 and izq[0].tipo == "Ident":
         # Forma del avance 2: [Ident, valor].
-        p[0] = Nodo("AssignStmt", op, izq[0].linea, [izq[0], der[0]])
+        p[0] = _nodo("AssignStmt", op, izq[0].linea, [izq[0], der[0]])
     else:
-        p[0] = Nodo("AssignStmt", op, izq[0].linea, [Nodo("Lhs", "", izq[0].linea, izq),
-                                                     Nodo("Rhs", "", der[0].linea, der)])
+        p[0] = _nodo("AssignStmt", op, izq[0].linea, [_nodo("Lhs", "", izq[0].linea, izq),
+                                                     _nodo("Rhs", "", der[0].linea, der)])
 
 
 def p_op_asignacion(p):
@@ -1473,9 +1586,9 @@ def _declaracion_corta(p, izq: list[Nodo], der: list[Nodo]) -> Nodo:
                       "Para guardar en un índice o un campo usa '=': m[k] = v.")
             break
     if len(izq) == 1 and len(der) == 1:
-        return Nodo("ShortVarDecl", ":=", izq[0].linea, [izq[0], der[0]])
-    return Nodo("ShortVarDecl", ":=", izq[0].linea, [Nodo("Names", "", izq[0].linea, izq),
-                                                     Nodo("Values", "", der[0].linea, der)])
+        return _nodo("ShortVarDecl", ":=", izq[0].linea, [izq[0], der[0]])
+    return _nodo("ShortVarDecl", ":=", izq[0].linea, [_nodo("Names", "", izq[0].linea, izq),
+                                                     _nodo("Values", "", der[0].linea, der)])
 
 
 def _validar_sentencia_simple(p, i: int) -> None:
@@ -1499,7 +1612,7 @@ def _validar_sentencia_simple(p, i: int) -> None:
 def p_sentencia_etiquetada(p):
     """sentencia : ID DOS_PUNTOS sentencia_o_vacia"""
     hijos = [p[3]] if p[3] is not None and not isinstance(p[3], list) else _sin_nulos([p[3]])
-    p[0] = Nodo("LabeledStmt", p[1], p.lineno(1), hijos)
+    p[0] = _nodo("LabeledStmt", p[1], p.lineno(1), hijos)
 
 
 def p_go_defer(p):
@@ -1508,7 +1621,7 @@ def p_go_defer(p):
     if p[2].tipo != "CallExpr":
         _error_en(p, 2, R_GO_DEFER, f"Después de '{p[1]}' va una llamada a función.",
                   f"Escribe la llamada completa: {p[1]} f(x).")
-    p[0] = Nodo("GoStmt" if p[1] == "go" else "DeferStmt", p[1], p.lineno(1), [p[2]])
+    p[0] = _nodo("GoStmt" if p[1] == "go" else "DeferStmt", p[1], p.lineno(1), [p[2]])
 
 
 def p_return(p):
@@ -1517,7 +1630,7 @@ def p_return(p):
     # Que la cantidad coincida con la firma lo revisa el semántico. Tras
     # `return` sin valor, el salto de línea inserta ';', así que la línea
     # siguiente nunca se toma como su valor.
-    p[0] = Nodo("ReturnStmt", "", p.lineno(1), p[2] if len(p) == 3 else [])
+    p[0] = _nodo("ReturnStmt", "", p.lineno(1), p[2] if len(p) == 3 else [])
 
 
 def p_salto(p):
@@ -1527,8 +1640,8 @@ def p_salto(p):
                  | BREAK ID
                  | CONTINUE ID
                  | GOTO ID"""
-    hijos = [Nodo("Label", p[2], p.lineno(2))] if len(p) == 3 else []
-    p[0] = Nodo("BranchStmt", p[1], p.lineno(1), hijos)
+    hijos = [_nodo("Label", p[2], p.lineno(2), rango=_rango(p, 2))] if len(p) == 3 else []
+    p[0] = _nodo("BranchStmt", p[1], p.lineno(1), hijos)
 
 
 # ===========================================================================
@@ -1537,7 +1650,7 @@ def p_salto(p):
 
 def p_cuerpo(p):
     """cuerpo : LLAVE_CUERPO fin_cabecera lista_sentencias LLAVE_DER"""
-    p[0] = Nodo("Block", "", p.lineno(1), _sin_nulos(p[3]))
+    p[0] = _nodo("Block", "", p.lineno(1), _sin_nulos(p[3]))
 
 
 def p_fin_cabecera(p):
@@ -1559,7 +1672,7 @@ def p_sentencia_if(p):
         hijos = [p[2], p[3]]
     else:
         hijos = [_inicio(p, 2), p[4], p[5]]
-    p[0] = Nodo("IfStmt", "", p.lineno(1), hijos + ([p[len(p) - 1]] if p[len(p) - 1] else []))
+    p[0] = _nodo("IfStmt", "", p.lineno(1), hijos + ([p[len(p) - 1]] if p[len(p) - 1] else []))
 
 
 def p_else_opc(p):
@@ -1573,8 +1686,8 @@ def _inicio(p, i: int) -> Nodo:
     """Nodo Init con la sentencia inicial de un if/switch/for (o vacío)."""
     if p[i] is not None:
         _validar_sentencia_simple(p, i)
-    linea = p.lineno(1)
-    return Nodo("Init", "", linea, [p[i]] if p[i] is not None else [])
+        return _nodo("Init", "", p[i].linea, [p[i]])
+    return _nodo("Init", "", p.lineno(1))
 
 
 def p_sentencia_switch(p):
@@ -1586,13 +1699,13 @@ def p_sentencia_switch(p):
     linea = p.lineno(1)
     guarda = _guarda_type_switch(etiqueta)
     if guarda is not None:
-        p[0] = Nodo("TypeSwitchStmt", "", linea, [*([inicio] if inicio else []), guarda, *clausulas])
+        p[0] = _nodo("TypeSwitchStmt", "", linea, [*([inicio] if inicio else []), guarda, *clausulas])
         return
     if etiqueta is not None and etiqueta.tipo in ("SendStmt", "IncDecStmt", "AssignStmt", "ShortVarDecl"):
         _error_en(p, len(p) - 2, R_CTRL, "Después de 'switch' va una expresión, no una sentencia.",
                   "Si es la sentencia inicial, sepárala con ';': switch x := f(); x { ... }")
-    tag = etiqueta if etiqueta is not None else Nodo("Empty", "", linea)
-    p[0] = Nodo("SwitchStmt", "", linea, [*([inicio] if inicio else []), tag, *clausulas])
+    tag = etiqueta if etiqueta is not None else _nodo("Empty", "", linea)
+    p[0] = _nodo("SwitchStmt", "", linea, [*([inicio] if inicio else []), tag, *clausulas])
 
 
 def _guarda_type_switch(nodo):
@@ -1601,11 +1714,12 @@ def _guarda_type_switch(nodo):
         return None
     if nodo.tipo == "TypeAssertExpr" and nodo.dato == ".(type)":
         _guardas.remove(nodo)
-        return Nodo("TypeSwitchGuard", "", nodo.linea, [nodo.hijos[0]])
+        return _nodo("TypeSwitchGuard", "", nodo.linea, [nodo.hijos[0]], rango=_rango_nodo(nodo))
     if (nodo.tipo == "ShortVarDecl" and nodo.hijos[0].tipo == "Ident"
             and nodo.hijos[1].tipo == "TypeAssertExpr" and nodo.hijos[1].dato == ".(type)"):
         _guardas.remove(nodo.hijos[1])
-        return Nodo("TypeSwitchGuard", nodo.hijos[0].dato, nodo.linea, [nodo.hijos[1].hijos[0]])
+        return _nodo("TypeSwitchGuard", nodo.hijos[0].dato, nodo.linea, [nodo.hijos[1].hijos[0]],
+                     rango=_rango_nodo(nodo))
     return None
 
 
@@ -1629,8 +1743,7 @@ def _agregar_clausula(anteriores: list[Nodo], nueva: Nodo) -> list[Nodo]:
 
 
 def _marcar_clausula(p, sentencias: list) -> None:
-    """Guarda dónde empieza la cláusula y si su última sentencia quedó sin ';'."""
-    p[0].columna = columna(_memoria.lexer.lexdata, p.lexpos(1))
+    """Guarda si la última sentencia de la cláusula quedó sin ';'."""
     p[0].sin_separador = sentencias[-1] is not None
 
 
@@ -1640,16 +1753,16 @@ def p_clausula(p):
     if p.slice[1].type == "CASE":
         valores = p[2]
         # Un valor: [valor, sentencias...] como en el avance 2; varios van en ExprList.
-        cabeza = valores[0] if len(valores) == 1 else Nodo("ExprList", "", p.lineno(1), valores)
-        p[0] = Nodo("CaseClause", "case", p.lineno(1), [cabeza, *_sin_nulos(p[4])])
+        cabeza = valores[0] if len(valores) == 1 else _nodo("ExprList", "", valores[0].linea, valores)
+        p[0] = _nodo("CaseClause", "case", p.lineno(1), [cabeza, *_sin_nulos(p[4])])
     else:
-        p[0] = Nodo("CaseClause", "default", p.lineno(1), _sin_nulos(p[3]))
+        p[0] = _nodo("CaseClause", "default", p.lineno(1), _sin_nulos(p[3]))
     _marcar_clausula(p, p[len(p) - 1])
 
 
 def p_sentencia_select(p):
     """sentencia_select : SELECT LLAVE_IZQ clausulas_comm LLAVE_DER"""
-    p[0] = Nodo("SelectStmt", "", p.lineno(1), p[3])
+    p[0] = _nodo("SelectStmt", "", p.lineno(1), p[3])
 
 
 def p_clausulas_comm(p):
@@ -1662,13 +1775,13 @@ def p_clausula_comm(p):
     """clausula_comm : CASE sentencia_simple DOS_PUNTOS lista_sentencias
                      | DEFAULT DOS_PUNTOS lista_sentencias"""
     if p.slice[1].type == "DEFAULT":
-        p[0] = Nodo("CommClause", "default", p.lineno(1), _sin_nulos(p[3]))
+        p[0] = _nodo("CommClause", "default", p.lineno(1), _sin_nulos(p[3]))
         _marcar_clausula(p, p[3])
         return
     if not _es_comunicacion(p[2]):
         _error_en(p, 2, R_CANAL, "Cada 'case' de un select envía (ch <- v) o recibe (<-ch) por un canal.",
                   "Escribe el case como 'case v := <-ch:' o 'case ch <- v:'.")
-    p[0] = Nodo("CommClause", "case", p.lineno(1), [p[2], *_sin_nulos(p[4])])
+    p[0] = _nodo("CommClause", "case", p.lineno(1), [p[2], *_sin_nulos(p[4])])
     _marcar_clausula(p, p[4])
 
 
@@ -1691,12 +1804,12 @@ def _es_comunicacion(nodo: Nodo) -> bool:
 
 def p_for_condicional(p):
     """sentencia_for : FOR expresion cuerpo"""
-    p[0] = Nodo("ForStmt", "condicional", p.lineno(1), [p[2], p[3]])
+    p[0] = _nodo("ForStmt", "condicional", p.lineno(1), [p[2], p[3]])
 
 
 def p_for_infinito(p):
     """sentencia_for : FOR cuerpo"""
-    p[0] = Nodo("ForStmt", "infinito", p.lineno(1), [p[2]])
+    p[0] = _nodo("ForStmt", "infinito", p.lineno(1), [p[2]])
 
 
 def p_for_clasico(p):
@@ -1710,8 +1823,8 @@ def p_for_clasico(p):
         if p[6].tipo == "ShortVarDecl":
             _error_en(p, 6, R_CTRL, "El paso de un for no puede declarar variables con ':='.",
                       "Usa una asignación o un incremento: i++ o i += 2.")
-    partes = [x if x is not None else Nodo("Empty", "", linea) for x in (p[2], p[4], p[6])]
-    p[0] = Nodo("ForStmt", "clásico", linea, [*partes, p[7]])
+    partes = [x if x is not None else _nodo("Empty", "", linea) for x in (p[2], p[4], p[6])]
+    p[0] = _nodo("ForStmt", "clásico", linea, [*partes, p[7]])
 
 
 def p_for_range(p):
@@ -1720,8 +1833,8 @@ def p_for_range(p):
                      | FOR RANGE expresion cuerpo"""
     linea = p.lineno(1)
     if len(p) == 5:
-        p[0] = Nodo("ForStmt", "range", linea,
-                    [Nodo("Empty", "", linea), Nodo("Empty", "", linea), p[3], p[4]])
+        p[0] = _nodo("ForStmt", "range", linea,
+                    [_nodo("Empty", "", linea), _nodo("Empty", "", linea), p[3], p[4]])
         return
     variables, corta = p[2], p[3] == ":="
     if len(variables) > 2:
@@ -1731,9 +1844,9 @@ def p_for_range(p):
         _error_en(p, 2, R_CORTA, "A la izquierda de ':=' solo van nombres de variables nuevas.",
                   "Usa nombres simples: for i, v := range coleccion.")
     clave = variables[0]
-    valor = variables[1] if len(variables) > 1 else Nodo("Empty", "", linea)
+    valor = variables[1] if len(variables) > 1 else _nodo("Empty", "", linea)
     # "range" declara las variables (:=); "range =" asigna a variables que ya existen.
-    p[0] = Nodo("ForStmt", "range" if corta else "range =", linea, [clave, valor, p[5], p[6]])
+    p[0] = _nodo("ForStmt", "range" if corta else "range =", linea, [clave, valor, p[5], p[6]])
 
 
 # ===========================================================================
@@ -1902,6 +2015,10 @@ class _LexerConMemoria:
         self.cabeceras: list[int] = []
         self._ultima_cuerpo: int | None = None
         self._devuelto = None
+        # Línea y columna de cada token leído; su índice es el de la tabla de tokens.
+        self.lineas: list[int] = []
+        self.columnas: list[int] = []
+        self._pos = 0
 
     def __getattr__(self, nombre):
         """Delega el resto (lineno, lexpos...) al lexer real.
@@ -1922,9 +2039,28 @@ class _LexerConMemoria:
         else:
             tok = self.lexer.token()
             if tok is not None:
+                self._numerar(tok)
                 self._seguir_anidamiento(tok)
         self.anterior, self.actual = self.actual, tok
         return tok
+
+    def _numerar(self, tok) -> None:
+        """Le da a `tok` su índice en la tabla de tokens y anota su posición."""
+        # Se cuenta desde el token anterior: volver al inicio de la línea en
+        # cada uno sería cuadrático en un programa escrito en una sola línea.
+        tramo = self.lexer.lexdata[self._pos:tok.lexpos]
+        avance = columna(tramo, len(tramo))
+        if self.columnas and "\n" not in tramo:
+            avance += self.columnas[-1] - 1
+        tok.indice = len(self.columnas)
+        self.lineas.append(tok.lineno)
+        self.columnas.append(avance)
+        self._pos = tok.lexpos
+
+    def columna_en(self, linea: int, desde: int, hasta: int) -> int:
+        """Columna del primer token de ese rango que está en `linea`."""
+        i = bisect_left(self.lineas, linea, desde, hasta + 1)
+        return self.columnas[i if i <= hasta else desde]
 
     def devolver(self, tok) -> None:
         """Guarda `tok` para entregarlo otra vez; p_error puso un ';' antes que él."""
@@ -1974,7 +2110,7 @@ def analizar_sintactico(codigo: str) -> tuple[Nodo | None, list[ErrorAnalisis]]:
     _memoria = _LexerConMemoria(construir_lexer())
     ast = _parser().parse(codigo, lexer=_memoria, tracking=True)
     for guarda in _guardas:
-        _error(guarda.linea, guarda.columna,
+        _error(guarda.linea, guarda.columna_guarda,
                R_CTRL, "'.(type)' solo puede ir en la cabecera de un switch de tipos.",
                "Para revisar un tipo concreto usa x.(T); para varios, switch v := x.(type) { ... }.")
     # Las validaciones al reducir y p_error se registran en distinto orden.
@@ -2002,6 +2138,11 @@ def _parser():
     GOTUTOR_DEBUG_YACC=1 se escribe parser.out (también ignorado por git).
     """
     depurar = os.environ.get("GOTUTOR_DEBUG_YACC") == "1"
-    return yacc.yacc(module=sys.modules[__name__], write_tables=False, debug=depurar,
-                     debugfile="parser.out", outputdir=os.path.dirname(__file__),
-                     errorlog=_AvisosYacc(sys.stderr))
+    parser = yacc.yacc(module=sys.modules[__name__], write_tables=False, debug=depurar,
+                       debugfile="parser.out", outputdir=os.path.dirname(__file__),
+                       errorlog=_AvisosYacc(sys.stderr))
+    # Después de construirlo: PLY revisa el archivo y la línea de cada p_...
+    for produccion in parser.productions:
+        if produccion.func:
+            produccion.callable = _ubicar(produccion.callable)
+    return parser
