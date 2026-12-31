@@ -3,7 +3,7 @@ import * as G from './datos/guardados.js';
 import * as almacenFirestore from './datos/almacen-firestore.js';
 import * as almacenLocal from './datos/almacen-local.js';
 import {cerrarSesion, iniciarSesion} from './auth.js';
-import {renderBar} from './barra.js';
+import {cerrarMenu, renderBar} from './barra.js';
 import {buscarCaso} from './datos/catalogo.js';
 import {findExample} from './datos/ejemplos.js';
 import {buscarSeccion, programa} from './datos/especificacion.js';
@@ -216,7 +216,7 @@ async function logout() {
 
 document.addEventListener('click', ev => {
   const t = ev.target;
-  if (ui.menu && !t.closest('.profile')) { ui.menu = false; renderBar(); }
+  if (ui.menu && !t.closest('.profile')) cerrarMenu();
   if (ui.fsel && !t.closest('.fsel')) { ui.fsel = null; rerenderFsel(); }
 
   const step = t.closest('[data-step]');
@@ -286,6 +286,13 @@ document.addEventListener('keydown', ev => {
     if (k === 'enter') { ev.preventDefault(); ejecutarAnalisis(); }
   }
 });
+
+document.addEventListener('change', ev => {
+  if (ev.target.id === 'tema') window.tema.elegir(ev.target.value);
+});
+
+// Otra pestaña cambió el tema: el selector de esta debe mostrar lo mismo.
+window.addEventListener('gotutor:tema', () => { $('#tema').value = window.tema.preferencia; });
 
 $('#upfile').addEventListener('change', ev => {
   handleUpload(ev.target.files);
