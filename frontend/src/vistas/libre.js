@@ -63,7 +63,7 @@ export function viewLibre() {
       <section class="panel ed-panel" id="edpanel">
         <div class="drop" aria-hidden="true">Suelta tus archivos .go aquí</div>
         <div class="ph">
-          <div id="flabel">${fileSelHTML(st.draft.files, st.draft.active, 'ed')}</div><span class="sub" style="margin-left:0" id="srcname">${esc(src)}</span>
+          <div id="flabel">${fileSelHTML(st.draft.files, st.draft.active, 'ed')}</div><span class="sub" id="srcname">${esc(src)}</span>
           <div class="ed-actions"><span class="pill" id="savepill"></span>
             <button class="btn sm" data-act="save">Guardar</button>
             <button class="btn primary sm" data-act="analyze" id="analyzebtn" ${st.analizando ? 'disabled' : ''}>${analyzeBtn()}</button></div>

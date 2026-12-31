@@ -1,21 +1,83 @@
 """Servidor Flask de GoTutor: expone el analizador y sirve el frontend compilado.
 
-Desarrollo:  python app.py   (el frontend de Vite redirige /api a este puerto)
+Local:     python app.py   (el frontend de Vite redirige /api a este puerto)
+Publicado: cualquier servidor WSGI con `app:app`
+
+Variables de entorno:
+  PORT                         puerto de `python app.py` (8000)
+  GOTUTOR_LOGS                 "1" escribe backend/logs/. Solo `python app.py` lo activa
+                               por su cuenta: en la web guardaría el código de otras personas
+  GOTUTOR_PROXIES              cuántos proxies de confianza hay delante (0)
+  GOTUTOR_ANALISIS_POR_MINUTO  análisis por minuto y por IP (60)
 """
 
 from __future__ import annotations
 
+import math
 import os
 from pathlib import Path
 
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-import servicio
+import aislamiento
+from tasa import LimiteDeTasa, clave_de_ip
 
 DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
-MAX_CODIGO = 200_000  # caracteres; un programa de práctica nunca se acerca a esto
+MAX_CODIGO = 100_000  # caracteres; un programa de práctica nunca se acerca a esto
+MAX_CUERPO = 1_000_000  # bytes; holgado para MAX_CODIGO con caracteres escapados
+
+CABECERAS = {
+    # Sin 'unsafe-inline': si algún día se cuela HTML del alumno en la página, no se ejecuta.
+    "Content-Security-Policy": "; ".join([
+        "default-src 'none'",
+        "script-src 'self'",
+        "style-src 'self' https://fonts.googleapis.com",
+        "font-src https://fonts.gstatic.com",
+        "img-src 'self'",
+        "connect-src 'self'",
+        "base-uri 'none'",
+        "form-action 'none'",
+        "frame-ancestors 'none'",
+    ]),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+}
 
 app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = MAX_CUERPO
+app.config["LOGS"] = os.environ.get("GOTUTOR_LOGS") == "1"
+
+# X-Forwarded-For lo puede inventar cualquiera: solo se cree si se declara el proxy.
+if _proxies := int(os.environ.get("GOTUTOR_PROXIES", 0)):
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_proxies)
+
+limite = LimiteDeTasa(int(os.environ.get("GOTUTOR_ANALISIS_POR_MINUTO", 60)))
+
+
+@app.after_request
+def poner_cabeceras(respuesta):
+    """Agrega las cabeceras de seguridad, y evita que se guarden respuestas de la API."""
+    respuesta.headers.update(CABECERAS)
+    if request.path.startswith("/api/"):
+        respuesta.headers["Cache-Control"] = "no-store"
+    return respuesta
+
+
+@app.errorhandler(413)
+def cuerpo_demasiado_grande(_error):
+    """Mismo aviso que un código largo, cuando ni siquiera se lee el cuerpo."""
+    return jsonify(error="El archivo es demasiado grande para analizarlo."), 413
+
+
+def _reintentar(mensaje: str, estado: int, segundos: float):
+    """Respuesta de error que indica cuándo volver a intentarlo."""
+    respuesta = jsonify(error=mensaje)
+    respuesta.headers["Retry-After"] = str(math.ceil(segundos))
+    return respuesta, estado
 
 
 @app.get("/api/salud")
@@ -27,7 +89,14 @@ def salud():
 @app.post("/api/analizar")
 def analizar():
     """Recibe {codigo, archivo} y devuelve el resultado de las tres fases."""
-    datos = request.get_json(silent=True)
+    cliente = clave_de_ip(request.remote_addr)
+    if espera := limite.espera(cliente):
+        return _reintentar("Hiciste muchos análisis seguidos. Espera unos segundos e inténtalo de nuevo.",
+                           429, espera)
+    try:
+        datos = request.get_json(silent=True)
+    except RecursionError:  # un JSON con miles de listas anidadas
+        datos = None
     # Un JSON válido que no es objeto ([1], "x", 5) no trae campos: es un 400, no un 500.
     if not isinstance(datos, dict):
         datos = {}
@@ -40,7 +109,13 @@ def analizar():
     # Los editores de Windows guardan CRLF; el \r antes del salto no cambia
     # nada en Go. Un \r suelto se deja: Go lo toma como espacio en blanco.
     codigo = codigo.replace("\r\n", "\n")
-    return jsonify(servicio.analizar(codigo, archivo))
+    try:
+        resultado = aislamiento.analizar(codigo, archivo, app.config["LOGS"], cliente)
+    except aislamiento.AnalisisInterrumpido as exc:
+        return jsonify(error=str(exc)), 422
+    except aislamiento.ServidorOcupado:
+        return _reintentar("El servidor está ocupado. Inténtalo de nuevo en unos segundos.", 503, 5)
+    return Response(resultado, mimetype="application/json")
 
 
 @app.get("/", defaults={"ruta": ""})
@@ -55,4 +130,11 @@ def frontend(ruta: str):
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 8000)), debug=True)
+    from waitress import serve
+
+    app.config["LOGS"] = os.environ.get("GOTUTOR_LOGS", "1") == "1"
+    puerto = int(os.environ.get("PORT", 8000))
+    print(f"GoTutor en http://127.0.0.1:{puerto}")
+    # Más hilos que análisis en curso y en cola, para que /api/salud y el frontend respondan siempre.
+    serve(app, host="127.0.0.1", port=puerto, threads=aislamiento.SIMULTANEOS + aislamiento.MAX_EN_COLA + 4,
+          max_request_body_size=MAX_CUERPO)
