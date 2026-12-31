@@ -366,8 +366,9 @@ solo token (un nombre, un literal) ya es su hoja.
   se conserva al cambiar de fase.
 - **Moverse.** Arrastrar, pellizcar o la rueda; Ctrl + rueda acerca. El botón bajo cada
   nodo pliega su rama.
-- **Construir paso a paso.** Repite el orden en que el parser arma los nodos, de las
-  hojas a la raíz. Con un nodo elegido construye solo esa rama.
+- **Construir paso a paso.** Arma el árbol de las hojas a la raíz: cada nodo aparece
+  cuando ya están sus hijos. Es el orden de un parser ascendente, simplificado para
+  enseñar. Con un nodo elegido construye solo esa rama.
 - **Exportar SVG.** Descarga el árbol como se ve, con sus ramas plegadas y los colores
   del tema.
 - **Lista.** El mismo árbol como lista desplegable, sin las hojas de puntuación. La

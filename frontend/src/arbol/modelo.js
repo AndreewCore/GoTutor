@@ -144,8 +144,9 @@ export function distribuir(modelo, abierto, raiz = 0) {
 }
 
 /**
- * Pasos de la construcción de `raiz`: sus nodos en el orden en que los arma el
- * parser, de las hojas hacia arriba. `nace` dice en qué paso aparece cada id.
+ * Pasos de la construcción de `raiz`: sus nodos de las hojas hacia arriba, cada
+ * uno cuando ya están sus hijos. Es un recorrido para enseñar, no la traza de PLY,
+ * que crea algunos nodos auxiliares más tarde. `nace` dice en qué paso aparece cada id.
  */
 export function construccion(modelo, raiz = 0) {
   const {nodos} = modelo;
@@ -155,7 +156,7 @@ export function construccion(modelo, raiz = 0) {
   while (pila.length) { const id = pila.pop(); post.push(id); for (const h of nodos[id].hijos) pila.push(h); }
   const orden = post.reverse().filter(id => nodos[id].token === null && nodos[id].desde !== null);
   const nace = new Map(orden.map((id, i) => [id, i]));
-  // Un token aparece cuando el parser lo lee, y un nodo sin texto, con su padre.
+  // Un token aparece con el primer nodo que llega hasta él, y un nodo sin texto, con su padre.
   const leido = [];
   orden.forEach((id, i) => { for (let t = leido.length; t <= nodos[id].hasta; t++) leido.push(i); });
   for (const id of pre) {

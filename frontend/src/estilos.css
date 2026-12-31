@@ -189,10 +189,9 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .ast summary::-webkit-details-marker{display:none}
 .ast summary::before{content:"▸";color:var(--muted);width:10px;flex:none}
 .ast details[open] > summary::before{content:"▾"}
-.ast .leaf{display:flex;gap:8px;align-items:baseline;margin-left:14px;padding:3px 4px 3px 22px;border-left:1px dashed var(--line)}
+.ast .leaf{display:flex;gap:8px;align-items:baseline;width:calc(100% - 14px);margin-left:14px;padding:3px 4px 3px 22px;border:0;border-left:1px dashed var(--line);background:none;font:inherit;text-align:left;cursor:pointer}
 .ast summary:hover,.ast .leaf:hover,.ast .sel{background:var(--hl)}
 .ast .sel{box-shadow:inset 3px 0 0 var(--accent)}
-.ast .leaf{cursor:pointer}
 .ast .nt{color:var(--sx-kw);font-weight:600}
 .ast .nd{color:var(--sx-str)}
 .ast .nl{color:var(--muted);margin-left:auto;font-size:11px;padding-left:10px}

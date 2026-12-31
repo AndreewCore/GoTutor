@@ -32,7 +32,7 @@ const nombre = n => `${n.tipo}${n.dato ? ` ${recortar(n.dato, 40)}` : ''}`;
 function estadoDe(data) {
   if (!estados.has(data)) {
     const modelo = crearModelo(data.ast, data.tokens);
-    estados.set(data, {modelo, abiertos:abiertosIniciales(modelo), sel:null, activo:0, encuadre:null, pasos:null});
+    estados.set(data, {modelo, abiertos:abiertosIniciales(modelo), sel:null, activo:0, encuadre:null, pasos:null, pendiente:false});
   }
   return estados.get(data);
 }
@@ -51,7 +51,7 @@ export function montarArbol(data, code, archivo = 'main.go') {
     v.raiz.addEventListener('click', alPulsar);
     v.raiz.addEventListener('input', ev => { if (ev.target.matches('.paso')) irAPaso(+ev.target.value); });
     // En la lista, la selección sigue al foco igual que en el dibujo.
-    v.raiz.addEventListener('focusin', ev => { if (ev.target.matches('summary')) elegir(+ev.target.dataset.n, 'teclado'); });
+    v.raiz.addEventListener('focusin', ev => { if (ev.target.matches('summary, .leaf')) elegir(+ev.target.dataset.n, 'teclado'); });
     armar();
   }
   repintarEnlace();
@@ -81,6 +81,7 @@ const modo = () => local.get(CLAVE_MODO, 'svg') === 'lista' ? 'lista' : 'svg';
 function armar() {
   detener();
   v.observador?.disconnect();
+  v.arrastro = false;
   const {pasos} = v.e;
   const lista = modo() === 'lista';
   const conmutador = `<div class="conmutador" role="group" aria-label="Forma de ver el árbol">
@@ -103,14 +104,26 @@ function armar() {
   v.camara = $('.ar-camara', v.raiz);
   v.colores = categoriasPorPosicion(v.code);
   conectarLienzo();
+  if (!pasos) destapar(v.e.activo);
   redistribuir();
   v.zona = null;
   if (v.e.encuadre) encuadrar(v.e.encuadre); else encuadrarInicio();
   if (pasos) seguirPaso();
+  // Lo elegido en la tabla o en la lista aún no se ha mostrado en el dibujo.
+  else if (v.e.pendiente) mostrarNodo(v.e.activo);
+  v.e.pendiente = false;
   dibujar();
   informar();
   v.observador = new ResizeObserver(() => { if (v?.lienzo) encuadrar(v.e.encuadre); });
   v.observador.observe(v.lienzo);
+}
+
+/** Abre las ramas que esconden un nodo; devuelve si hubo que abrir alguna. */
+function destapar(id) {
+  const {modelo, abiertos} = v.e;
+  const tapan = ancestros(modelo, id).filter(a => !abiertos.has(a));
+  tapan.forEach(a => abiertos.add(a));
+  return tapan.length > 0;
 }
 
 /** Recalcula las posiciones tras plegar, abrir o entrar en la construcción. */
@@ -195,7 +208,8 @@ function dibujar() {
   const ramas = [], cajas = [];
   for (const id of orden) {
     const p = pos.get(id), n = modelo.nodos[id];
-    if (!nacido(id) || p.y > z.y1 || p.y + NIVEL < z.y0) continue;
+    // El nodo activo se dibuja siempre: aria-activedescendant tiene que apuntar a algo.
+    if (!nacido(id) || (id !== activo && (p.y > z.y1 || p.y + NIVEL < z.y0))) continue;
     if (n.hijos.length && abierto(id)) {
       const primero = pos.get(n.hijos[0]), ultimo = pos.get(n.hijos.at(-1));
       if (Math.max(ultimo.x, p.x) >= z.x0 && Math.min(primero.x, p.x) <= z.x1) {
@@ -206,7 +220,6 @@ function dibujar() {
         if (sigue !== undefined && camino.has(id)) ramas.push(ramasSVG(p, [pos.get(sigue)], 'camino'));
       }
     }
-    // El nodo activo se dibuja siempre: aria-activedescendant tiene que apuntar a algo.
     if (id !== activo && (p.x + p.w / 2 < z.x0 || p.x - p.w / 2 > z.x1)) continue;
     cajas.push(cajaSVG(n, p, {actual, activo, abierto:abierto(id), dentro:actual !== null && id !== actual && dentro(id)}));
   }
@@ -238,7 +251,7 @@ function listaHTML() {
     const n = nodos[id], hijos = n.hijos.filter(h => nodos[h].token === null);
     const bad = n.error ? ' bad' : '';
     const texto = `<span class="nt">${esc(n.tipo)}</span>${n.dato ? `<span class="nd">${esc(n.dato)}</span>` : ''}<span class="nl">L${n.linea}</span>`;
-    if (!hijos.length) return `<div class="leaf${bad}" data-n="${id}">${texto}</div>`;
+    if (!hijos.length) return `<button type="button" class="leaf${bad}" data-n="${id}">${texto}</button>`;
     return `<details open class="${bad}"><summary data-n="${id}">${texto}</summary>${hijos.map(item).join('')}</details>`;
   };
   return item(0);
@@ -269,11 +282,13 @@ function elegir(id, origen) {
   const {e} = v;
   e.sel = e.activo = id;
   if (v.lienzo) {
-    const tapan = ancestros(e.modelo, id).filter(a => !e.abiertos.has(a));
-    if (tapan.length) { tapan.forEach(a => e.abiertos.add(a)); redistribuir(); }
+    if (destapar(id)) redistribuir();
     if (origen !== 'dibujo') mostrarNodo(id);
     dibujar();
-  } else if (v.raiz) marcarLista();
+  } else {
+    e.pendiente = true;
+    if (v.raiz) marcarLista();
+  }
   repintarEnlace();
   if (origen !== 'codigo') revelarIluminado('sel');
   informar(origen);
@@ -290,7 +305,7 @@ export function elegirEnCodigo(linea, columna) {
 export function elegirToken(t, origen = 'tabla') {
   if (!v || v.e.pasos) return;
   const id = v.e.modelo.deToken[t];
-  if (id != null && id !== v.e.sel) elegir(id, origen);
+  if (id != null) elegir(id, origen);
 }
 
 /** Ilumina de paso el nodo o el código bajo el cursor. Devuelve si el elemento era del árbol o del código. */
@@ -320,24 +335,26 @@ function informar(origen) {
   const {modelo, sel, pasos} = v.e;
   // Con las flechas, el lector de pantalla ya anuncia el nodo activo.
   caja.setAttribute('aria-live', origen === 'teclado' || v.timer ? 'off' : 'polite');
+  // Reescribir lo mismo haría que el lector de pantalla lo repita.
+  const decir = html => { if (caja.dataset.html !== html) { caja.innerHTML = html; caja.dataset.html = html; } };
   const id = pasos ? pasos.orden[pasos.i] : sel;
   if (id === null) {
-    caja.innerHTML = 'Toca un nodo o pon el cursor en el código para ver qué abarca.';
+    decir('Toca un nodo o pon el cursor en el código para ver qué abarca.');
     return;
   }
   const n = nodo(id);
   const codigo = n.desde === null ? '' : `<code>${esc(recortar(textoDe(v.code, modelo.tokens, n.desde, n.hasta).trim() || 'fin de línea', 60))}</code>`;
   const titulo = `<b>${esc(nombre(n))}</b>`;
   if (pasos) {
-    caja.innerHTML = `Paso ${pasos.i + 1} de ${pasos.orden.length}: ${n.hijos.length ? `${codigo} se agrupa en ${titulo}.` : `se lee ${codigo} y forma ${titulo}.`}`;
+    decir(`Paso ${pasos.i + 1} de ${pasos.orden.length}: ${n.hijos.length ? `${codigo} se agrupa en ${titulo}.` : `se lee ${codigo} y forma ${titulo}.`}`);
   } else if (n.desde === null) {
-    caja.innerHTML = `${titulo}: una parte opcional que no está escrita en el código.`;
+    decir(`${titulo}: una parte opcional que no está escrita en el código.`);
   } else if (n.hijos.length) {
-    caja.innerHTML = `${titulo} abarca ${codigo}`;
+    decir(`${titulo} abarca ${codigo}`);
   } else {
     const camino = ancestros(modelo, id).map(a => nodo(a).tipo);
     const t = modelo.tokens[n.desde];
-    caja.innerHTML = `El token ${codigo} es <b>${esc(t.tipo)}</b>. Hacia la raíz: ${esc(camino.length > 4 ? `${camino.slice(0, 3).join(', ')}… ${camino.at(-1)}` : camino.join(', ') || 'es la raíz')}.`;
+    decir(`El token ${codigo} es <b>${esc(t.tipo)}</b>. Hacia la raíz: ${esc(camino.length > 4 ? `${camino.slice(0, 3).join(', ')}… ${camino.at(-1)}` : camino.join(', ') || 'es la raíz')}.`);
   }
 }
 
@@ -461,7 +478,10 @@ function alPulsar(ev) {
     })[accion]();
     return;
   }
-  if (v.arrastro || e.pasos) return;
+  // Este clic es el final de un arrastre, no una elección.
+  const arrastro = v.arrastro;
+  v.arrastro = false;
+  if (arrastro || e.pasos) return;
   const plegar = ev.target.closest('[data-plegar]');
   if (plegar) return alternar(+plegar.dataset.plegar);
   const caja = ev.target.closest('[data-n]');
