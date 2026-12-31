@@ -104,9 +104,13 @@ Pruebas: `cd backend && python -m unittest -v`.
   permitida o usa `eval`, `exec` o un proceso.
 - `test_probar.py`: los scripts `probar_*.py` escriben solo el log de su fase
   y devuelven 1 si una fase anterior tiene errores.
+- `test_catalogo.py`: cada caso del [catálogo](#catálogo-de-casos) falla con la
+  regla, la línea y el mensaje que declara, su corrección no tiene errores y
+  toda regla tiene al menos un caso. Con Go 1.27 instalado, el compilador tiene
+  que rechazar cada caso y aceptar cada corrección.
 - `test_especificacion.py`: la vista Documentación. Sus ejemplos se analizan de
   verdad; con Go 1.27 instalado, también se comprueba que cada cita esté tal
-  cual en la especificación y que el compilador opine lo mismo de cada ejemplo.
+  cual en la especificación y que el compilador acepte los ejemplos válidos.
 - `test_ejemplos.py`: cada ejemplo de la vista Ejemplos debe fallar en la fase
   y línea que declara (necesita Node para leer `ejemplos.js`).
 
@@ -306,7 +310,26 @@ La vista **Documentación** (`#documentacion`) recorre las 144 secciones de la
 citas textuales con enlace al original, lo que comprueba GoTutor, el módulo que
 lo hace y ejemplos que se pueden abrir en Análisis libre. Las secciones que solo
 describen la ejecución se marcan como tales, y las que no se cumplen del todo
-dicen su límite. El contenido está en `frontend/src/datos/especificacion.js`.
+dicen su límite. El contenido está en `frontend/src/datos/especificacion.js`; los
+ejemplos con error se citan por su id del catálogo.
+
+### Catálogo de casos
+
+`frontend/src/datos/catalogo.json` es la única fuente de programas con error: la
+usan la documentación, la vista Ejemplos y las pruebas. Cada caso trae:
+
+| Campo | Contenido |
+|-------|-----------|
+| `id` | Identificador fijo; no se cambia ni se reutiliza |
+| `seccion` | Sección de la especificación de Go (el ancla de go.dev/ref/spec) |
+| `fase`, `regla`, `linea` | El error que enseña |
+| `mensaje` | Texto exacto que muestra GoTutor |
+| `codigo` | Programa completo que falla |
+| `corregido` | El mismo programa sin errores |
+
+Las reglas de cada fase están en `backend/analizador/reglas.py`. La API envía ese
+nombre en el campo `regla` de cada error, así que se puede saber qué se detectó
+sin leer el mensaje. Una regla nueva necesita al menos un caso en el catálogo.
 
 ## Aislamiento
 
@@ -363,7 +386,8 @@ usar otro nombre: `GOTUTOR_USUARIO_GIT=MiUsuario python app.py`, o
     "lex": {"estado": "ok", "errores": []},
     "syn": {"estado": "error", "errores": [
       {"fase": "syn", "linea": 9, "columna": 2,
-       "mensaje": "Se esperaba ')' antes de '}'.", "sugerencia": "…"}
+       "mensaje": "Token inesperado: '}'.", "sugerencia": "…",
+       "regla": "Orden de los tokens"}
     ]},
     "sem": {"estado": "pendiente", "errores": []}
   },

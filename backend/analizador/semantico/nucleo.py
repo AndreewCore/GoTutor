@@ -1,4 +1,4 @@
-"""Estado del análisis: reglas, objetos, ámbitos, tipos escritos y declaraciones.
+"""Estado del análisis: objetos, ámbitos, tipos escritos y declaraciones.
 
 El recorrido va en tres pasos, como el de go/types:
   1. Se registran los imports y todas las declaraciones de nivel superior
@@ -12,43 +12,15 @@ El recorrido va en tres pasos, como el de go/types:
 from __future__ import annotations
 
 from ..modelos import ErrorAnalisis, Nodo, Simbolo, columna
+# Los demás módulos las usan como N.R_X.
+from ..reglas import (  # noqa: F401
+    R_ID, R_OP, R_CONV, R_CTRL, R_RET, R_ASIG, R_LLAM, R_CONST,
+    R_USO, R_REDECL, R_CORTA, R_ASIGS, R_TERM, R_ETIQ, R_VACIO, R_MAIN,
+    R_REPR, R_TIPOS, R_METODOS, R_SEL, R_IND, R_LIT, R_INTEG, R_PAQ,
+    R_INTERF, R_GEN, R_CANAL, R_INIC,
+)
 from . import constantes as C
 from . import tipos as T
-
-# ---------------------------------------------------------------------------
-# Reglas: el prefijo [Regla] de cada mensaje
-# ---------------------------------------------------------------------------
-# Las seis de la Tabla 11:
-R_ID = "Identificadores"
-R_OP = "Operaciones permitidas"
-R_CONV = "Conversión"
-R_CTRL = "Estructuras de control"
-R_RET = "Retorno de funciones"
-R_ASIG = "Asignación de tipo"
-# Agregadas después de la sustentación (v0.3.1):
-R_LLAM = "Llamadas a funciones"
-R_CONST = "Constantes"
-R_USO = "Declaraciones sin usar"
-# Agregadas al seguir toda la especificación:
-R_REDECL = "Redeclaración"
-R_CORTA = "Declaración corta"
-R_ASIGS = "Asignaciones"
-R_TERM = "Sentencias terminantes"
-R_ETIQ = "Etiquetas"
-R_VACIO = "Identificador vacío"
-R_MAIN = "Funciones main e init"
-R_REPR = "Representación de constantes"
-R_TIPOS = "Declaraciones de tipo"
-R_METODOS = "Métodos"
-R_SEL = "Selectores"
-R_IND = "Índices"
-R_LIT = "Literales compuestos"
-R_INTEG = "Funciones integradas"
-R_PAQ = "Paquetes"
-R_INTERF = "Interfaces"
-R_GEN = "Genéricos"
-R_CANAL = "Canales"
-R_INIC = "Inicialización"
 
 
 class Objeto:
@@ -174,7 +146,7 @@ def reportar(az: Analizador, regla: str, nodo: Nodo, mensaje: str, sugerencia: s
     az._vistos.add(clave)
     nodo.error = "sem"
     az.errores.append(ErrorAnalisis("sem", nodo.linea, _columna_de(az, nodo.linea, texto or nodo.dato),
-                                    f"[{regla}] {mensaje}", sugerencia))
+                                    f"[{regla}] {mensaje}", sugerencia, regla))
 
 
 def _columna_de(az: Analizador, linea: int, texto: str) -> int:

@@ -71,6 +71,11 @@ import ply.yacc as yacc
 from .lexico import construir_lexer, tokens as _tokens_lexico
 from .punto_y_coma import es_automatico
 from .modelos import ErrorAnalisis, Nodo, columna
+from .reglas import (
+    R_ASIGS, R_CANAL, R_CONST, R_CORTA, R_CTRL, R_EFECTO, R_GEN,
+    R_GO_DEFER, R_INCOMP, R_LIT, R_METODOS, R_ORDEN, R_PARAMS, R_PUNTOYCOMA,
+    R_SUPERIOR, R_TIPOS,
+)
 
 # LLAVE_CUERPO no sale del lexer: la crea el envoltorio (_LexerConMemoria).
 tokens = [*_tokens_lexico, "LLAVE_CUERPO"]
@@ -91,15 +96,15 @@ start = "programa"
 # Utilidades para armar el árbol y reportar
 # ===========================================================================
 
-def _error(linea: int, col: int, mensaje: str, sugerencia: str) -> None:
+def _error(linea: int, col: int, regla: str, mensaje: str, sugerencia: str) -> None:
     """Registra un error sintáctico en `_errores`."""
     _errores.append(ErrorAnalisis(fase="syn", linea=linea, columna=col,
-                                  mensaje=mensaje, sugerencia=sugerencia))
+                                  mensaje=mensaje, sugerencia=sugerencia, regla=regla))
 
 
-def _error_en(p, i: int, mensaje: str, sugerencia: str) -> None:
+def _error_en(p, i: int, regla: str, mensaje: str, sugerencia: str) -> None:
     """Registra un error en la posición del símbolo `i` de la regla actual."""
-    _error(p.lineno(i), columna(_memoria.lexer.lexdata, p.lexpos(i)), mensaje, sugerencia)
+    _error(p.lineno(i), columna(_memoria.lexer.lexdata, p.lexpos(i)), regla, mensaje, sugerencia)
 
 
 def _texto(t: Nodo) -> str:
@@ -245,13 +250,13 @@ def p_decl_const(p):
     if specs and specs[0]["valores"] is None and specs[0]["tipo"] is None:
         nombre = specs[0]["nombres"][0][0]
         _error(specs[0]["nombres"][0][1], specs[0]["columna"],
-               f"La constante '{nombre}' no tiene valor: una constante se declara con '='.",
+               R_CONST, f"La constante '{nombre}' no tiene valor: una constante se declara con '='.",
                f"Escribe 'const {nombre} = <valor>'; si el valor cambia, usa 'var'.")
     for s in specs:
         if s["valores"] is None and s["tipo"] is not None:
             nombre = s["nombres"][0][0]
             _error(s["nombres"][0][1], s["columna"],
-                   f"La constante '{nombre}' tiene tipo pero no valor.",
+                   R_CONST, f"La constante '{nombre}' tiene tipo pero no valor.",
                    f"Escribe 'const {nombre} {_texto(s['tipo'])} = <valor>'.")
     # Cada spec de un grupo conoce su posición (iota) y, si no tiene valores,
     # repite el tipo y las expresiones de la última que sí los tenía.
@@ -403,7 +408,7 @@ def p_spec_type_alias(p):
     if len(p) == 7:
         tparams = _largo_a_tparams(p[3])
         if not tparams:
-            _error_en(p, 5, "Token inesperado: '='.",
+            _error_en(p, 5, R_ORDEN, "Token inesperado: '='.",
                       "Un alias genérico lleva parámetros con su restricción: type A[P any] = []P.")
     p[0] = Nodo("TypeAlias", p[1], p.lineno(1), [*tparams, p[len(p) - 1]])
 
@@ -447,13 +452,13 @@ def p_tparams_decl(p):
     nombre, restriccion = _expr_a_tparam(p[2])
     resto = p[4] if len(p) == 7 else []
     if nombre is None:
-        _error_en(p, 1, "Los parámetros de tipo se escriben 'nombre restricción': [T any].",
+        _error_en(p, 1, R_GEN, "Los parámetros de tipo se escriben 'nombre restricción': [T any].",
                   "Revisa el primer parámetro entre los corchetes.")
         nombre = "_"
     if restriccion is None:
         # `[K, V any]`: K toma la restricción del grupo siguiente.
         if not resto:
-            _error_en(p, 1, f"Al parámetro de tipo '{nombre}' le falta la restricción.",
+            _error_en(p, 1, R_GEN, f"Al parámetro de tipo '{nombre}' le falta la restricción.",
                       f"Escribe la restricción después del nombre: [{nombre} any].")
             restriccion = _tipo("any", p.lineno(1))
         else:
@@ -507,7 +512,7 @@ def p_tparam_mixto(p):
         nombre, izq = _expr_a_tparam(p[1])
         restriccion = izq and _tipo(f"{_texto(izq)} | {_texto(p[3])}", p.lineno(2), [izq, p[3]], "union")
     if nombre is None or restriccion is None:
-        _error_en(p, 2, "Los parámetros de tipo se escriben 'nombre restricción': [T any].",
+        _error_en(p, 2, R_GEN, "Los parámetros de tipo se escriben 'nombre restricción': [T any].",
                   "Revisa el primer parámetro entre los corchetes.")
         nombre, restriccion = "_", _tipo("any", p.lineno(2))
     for termino in p[4]:
@@ -591,7 +596,7 @@ def p_decl_metodo(p):
     tparams = p[5] if len(p) == 10 else []
     receptores = p[2]["params"]
     if len(receptores) != 1:
-        _error_en(p, 2, "Un método tiene exactamente un receptor entre paréntesis.",
+        _error_en(p, 2, R_METODOS, "Un método tiene exactamente un receptor entre paréntesis.",
                   "Escribe el receptor así: func (p Persona) Nombre() { ... }")
     if receptores:
         r = receptores[0]
@@ -639,7 +644,7 @@ def _hijos_firma(firma: dict) -> list[Nodo]:
         return [*params, Nodo("Results", "", res["linea"], [res["tipo"]])]
     for r in res["lista"]:
         if getattr(r.hijos[0], "variadico", False):
-            _error(r.linea, 1, "Un resultado no puede ser variádico (...T).",
+            _error(r.linea, 1, R_PARAMS, "Un resultado no puede ser variádico (...T).",
                    "Devuelve un slice: func f() []int.")
     lista = [r if r.dato else r.hijos[0] for r in res["lista"]]
     return [Nodo("Params", "", params[0].linea if params else res["linea"], params),
@@ -699,7 +704,7 @@ def p_nombre_y_corchetes(p):
         p[0] = (True, t)
     elif len(p) == 6:
         if len(p[2]) != 1 or p[3] is not None:
-            _error_en(p, 1, "La longitud de un arreglo es una sola expresión: [N]T.",
+            _error_en(p, 1, R_TIPOS, "La longitud de un arreglo es una sola expresión: [N]T.",
                       "Quita las comas entre los corchetes.")
         t = _tipo(f"[{_texto_expr(p[2][0])}]{_texto(p[5])}", linea, [p[5]], "arreglo")
         t.largo = p[2][0]
@@ -746,7 +751,7 @@ def _generico(nombre: str, args: list[Nodo], linea: int) -> Nodo:
     for a in args:
         t = _expr_a_tipo(a)
         if t is None:
-            _error(a.linea, 1, f"'{_texto_expr(a)}' no es un tipo: entre los corchetes de "
+            _error(a.linea, 1, R_GEN, f"'{_texto_expr(a)}' no es un tipo: entre los corchetes de "
                                f"'{nombre}[...]' van tipos.",
                    "Escribe tipos como argumentos: Lista[int], Par[string, bool].")
             t = _tipo(_texto_expr(a), a.linea)
@@ -777,7 +782,7 @@ def _agrupar_parametros(elementos: list) -> list[Nodo]:
                 if getattr(tipo, "es_nombre", False):
                     pendientes.append((tipo.dato, linea, col))
                 else:
-                    _error(linea, col, f"Falta el nombre del parámetro de tipo '{_texto(tipo)}': "
+                    _error(linea, col, R_PARAMS, f"Falta el nombre del parámetro de tipo '{_texto(tipo)}': "
                                        "si un parámetro tiene nombre, todos lo necesitan.",
                            "Ponle nombre a cada parámetro (a int, b string) o quítaselo a todos.")
                 continue
@@ -785,11 +790,11 @@ def _agrupar_parametros(elementos: list) -> list[Nodo]:
             pendientes = []
             params.append(Nodo("Param", nombre, linea, [tipo]))
         for n, l, c in pendientes:
-            _error(l, c, f"Al parámetro '{n}' le falta el tipo.",
+            _error(l, c, R_PARAMS, f"Al parámetro '{n}' le falta el tipo.",
                    f"Escribe el tipo después del nombre: {n} int.")
     for param in params[:-1]:
         if getattr(param.hijos[0], "variadico", False):
-            _error(param.linea, 1, "Solo el último parámetro puede ser variádico (...T).",
+            _error(param.linea, 1, R_PARAMS, "Solo el último parámetro puede ser variádico (...T).",
                    "Mueve el parámetro con '...' al final de la lista.")
     return params
 
@@ -1296,7 +1301,7 @@ def p_literal_con_nombre(p):
         texto = base.dato
     else:
         texto = ""
-        _error_en(p, 2, "Antes de '{' tiene que ir el tipo del literal (Persona{...}, []int{...}).",
+        _error_en(p, 2, R_LIT, "Antes de '{' tiene que ir el tipo del literal (Persona{...}, []int{...}).",
                   "Revisa la expresión antes de '{'; si es el cuerpo de un bloque, falta un salto de línea o un ';'.")
     p[0] = Nodo("CompositeLit", texto, base.linea, p[3])
     # La expresión del tipo (Persona, pkg.T, Lista[int]) para el semántico.
@@ -1429,7 +1434,7 @@ def p_asignacion(p):
     """sentencia_simple : lista_expr op_asignacion lista_expr"""
     izq, op, der = p[1], p[2], p[3]
     if op != "=" and (len(izq) > 1 or len(der) > 1):
-        _error_en(p, 2, f"La asignación '{op}' admite un solo valor a cada lado.",
+        _error_en(p, 2, R_ASIGS, f"La asignación '{op}' admite un solo valor a cada lado.",
                   f"Escribe una asignación por variable: x {op} 1.")
     if len(izq) == 1 and len(der) == 1 and izq[0].tipo == "Ident":
         # Forma del avance 2: [Ident, valor].
@@ -1464,7 +1469,7 @@ def _declaracion_corta(p, izq: list[Nodo], der: list[Nodo]) -> Nodo:
     """ShortVarDecl; a la izquierda de ':=' solo van nombres."""
     for e in izq:
         if e.tipo != "Ident":
-            _error_en(p, 2, "A la izquierda de ':=' solo van nombres de variables nuevas.",
+            _error_en(p, 2, R_CORTA, "A la izquierda de ':=' solo van nombres de variables nuevas.",
                       "Para guardar en un índice o un campo usa '=': m[k] = v.")
             break
     if len(izq) == 1 and len(der) == 1:
@@ -1486,7 +1491,7 @@ def _validar_sentencia_simple(p, i: int) -> None:
         return
     if nodo.tipo == "UnaryExpr" and nodo.dato == "<-":
         return
-    _error_en(p, i, "Esta expresión sola no hace nada: su valor no se guarda ni se usa.",
+    _error_en(p, i, R_EFECTO, "Esta expresión sola no hace nada: su valor no se guarda ni se usa.",
               "Guarda el valor en una variable (x := ...), úsalo en otra instrucción "
               "o, si querías llamar a una función, agrega los paréntesis: f().")
 
@@ -1501,7 +1506,7 @@ def p_go_defer(p):
     """sentencia : GO expresion
                  | DEFER expresion"""
     if p[2].tipo != "CallExpr":
-        _error_en(p, 2, f"Después de '{p[1]}' va una llamada a función.",
+        _error_en(p, 2, R_GO_DEFER, f"Después de '{p[1]}' va una llamada a función.",
                   f"Escribe la llamada completa: {p[1]} f(x).")
     p[0] = Nodo("GoStmt" if p[1] == "go" else "DeferStmt", p[1], p.lineno(1), [p[2]])
 
@@ -1584,7 +1589,7 @@ def p_sentencia_switch(p):
         p[0] = Nodo("TypeSwitchStmt", "", linea, [*([inicio] if inicio else []), guarda, *clausulas])
         return
     if etiqueta is not None and etiqueta.tipo in ("SendStmt", "IncDecStmt", "AssignStmt", "ShortVarDecl"):
-        _error_en(p, len(p) - 2, "Después de 'switch' va una expresión, no una sentencia.",
+        _error_en(p, len(p) - 2, R_CTRL, "Después de 'switch' va una expresión, no una sentencia.",
                   "Si es la sentencia inicial, sepárala con ';': switch x := f(); x { ... }")
     tag = etiqueta if etiqueta is not None else Nodo("Empty", "", linea)
     p[0] = Nodo("SwitchStmt", "", linea, [*([inicio] if inicio else []), tag, *clausulas])
@@ -1618,7 +1623,7 @@ def p_clausulas(p):
 def _agregar_clausula(anteriores: list[Nodo], nueva: Nodo) -> list[Nodo]:
     """Agrega un case/default; el ';' de la sentencia anterior solo se omite antes de '}' (spec §Semicolons)."""
     if anteriores and anteriores[-1].sin_separador:
-        _error(nueva.linea, nueva.columna, f"Falta un ';' o un salto de línea antes de '{nueva.dato}'.",
+        _error(nueva.linea, nueva.columna, R_PUNTOYCOMA, f"Falta un ';' o un salto de línea antes de '{nueva.dato}'.",
                f"Escribe '{nueva.dato}' en su propia línea.")
     return anteriores + [nueva]
 
@@ -1661,7 +1666,7 @@ def p_clausula_comm(p):
         _marcar_clausula(p, p[3])
         return
     if not _es_comunicacion(p[2]):
-        _error_en(p, 2, "Cada 'case' de un select envía (ch <- v) o recibe (<-ch) por un canal.",
+        _error_en(p, 2, R_CANAL, "Cada 'case' de un select envía (ch <- v) o recibe (<-ch) por un canal.",
                   "Escribe el case como 'case v := <-ch:' o 'case ch <- v:'.")
     p[0] = Nodo("CommClause", "case", p.lineno(1), [p[2], *_sin_nulos(p[4])])
     _marcar_clausula(p, p[4])
@@ -1703,7 +1708,7 @@ def p_for_clasico(p):
     if p[6] is not None:
         _validar_sentencia_simple(p, 6)
         if p[6].tipo == "ShortVarDecl":
-            _error_en(p, 6, "El paso de un for no puede declarar variables con ':='.",
+            _error_en(p, 6, R_CTRL, "El paso de un for no puede declarar variables con ':='.",
                       "Usa una asignación o un incremento: i++ o i += 2.")
     partes = [x if x is not None else Nodo("Empty", "", linea) for x in (p[2], p[4], p[6])]
     p[0] = Nodo("ForStmt", "clásico", linea, [*partes, p[7]])
@@ -1720,10 +1725,10 @@ def p_for_range(p):
         return
     variables, corta = p[2], p[3] == ":="
     if len(variables) > 2:
-        _error_en(p, 2, "Un for range recibe como mucho dos variables (posición y valor).",
+        _error_en(p, 2, R_CTRL, "Un for range recibe como mucho dos variables (posición y valor).",
                   "Escribe for i, v := range coleccion { ... }")
     if corta and any(v.tipo != "Ident" for v in variables):
-        _error_en(p, 2, "A la izquierda de ':=' solo van nombres de variables nuevas.",
+        _error_en(p, 2, R_CORTA, "A la izquierda de ':=' solo van nombres de variables nuevas.",
                   "Usa nombres simples: for i, v := range coleccion.")
     clave = variables[0]
     valor = variables[1] if len(variables) > 1 else Nodo("Empty", "", linea)
@@ -1761,7 +1766,7 @@ def p_error(p):
         # Al llegar al final, el último token leído quedó en `actual`.
         ultimo = _memoria.actual if _memoria and _memoria.actual else anterior
         _error(ultimo.lineno if ultimo else 1, _fin_de(ultimo) if ultimo else 1,
-               "Fin de archivo inesperado: el programa terminó antes de completar una instrucción.",
+               R_INCOMP, "Fin de archivo inesperado: el programa terminó antes de completar una instrucción.",
                "Revisa que cada '{' tenga su '}' y cada '(' su ')'.")
         return
 
@@ -1771,7 +1776,7 @@ def p_error(p):
         # El salto de línea insertó un ';' donde la instrucción seguía abierta
         # (`if x` sin '{', `fmt.Println("a"` sin ')').
         _error(p.lineno, columna(codigo, p.lexpos),
-               f"La línea {p.lineno} quedó incompleta: termina después de "
+               R_INCOMP, f"La línea {p.lineno} quedó incompleta: termina después de "
                f"'{anterior.value}' y la instrucción no está completa.",
                "Completa la instrucción en esta línea (puede faltar un ')', una '{' "
                "o un valor). Si sigue en la línea siguiente, termina esta con un "
@@ -1783,7 +1788,7 @@ def p_error(p):
             and abierto in (None, "LLAVE_IZQ")):
         # `x := 1 y := 2`: dos sentencias en la misma línea sin separarlas.
         _error(anterior.lineno, _fin_de(anterior),
-               f"Faltó ';' entre dos instrucciones de la línea {anterior.lineno}: "
+               R_PUNTOYCOMA, f"Faltó ';' entre dos instrucciones de la línea {anterior.lineno}: "
                f"después de '{anterior.value}' empieza otra con '{p.value}'.",
                "Escribe cada instrucción en su propia línea o sepáralas con ';'.")
         # Se sigue como si el ';' estuviera, igual que el compilador de Go: la
@@ -1797,7 +1802,7 @@ def p_error(p):
         # `if x > 0` y la '{' en la línea siguiente: el salto insertó ';' y la
         # cabecera del if/for/switch quedó sin su llave.
         _error(anterior.lineno, columna(codigo, anterior.lexpos),
-               f"La línea {anterior.lineno} quedó incompleta: falta la '{{' que abre el "
+               R_INCOMP, f"La línea {anterior.lineno} quedó incompleta: falta la '{{' que abre el "
                "bloque del if, for o switch.",
                "Escribe la '{' al final de la misma línea, después de la condición: if x > 0 {")
         return
@@ -1805,7 +1810,7 @@ def p_error(p):
     if (abierto is None and p.type in _SOLO_EN_FUNCIONES
             and (anterior is None or anterior.type == "PUNTO_COMA")):
         _error(p.lineno, columna(codigo, p.lexpos),
-               f"Fuera de una función solo puede haber declaraciones, y aquí empieza "
+               R_SUPERIOR, f"Fuera de una función solo puede haber declaraciones, y aquí empieza "
                f"una instrucción con '{p.value}'.",
                "Mueve la instrucción dentro de una función (por ejemplo, main) o "
                "declárala con var, const, type o func.")
@@ -1813,7 +1818,7 @@ def p_error(p):
 
     if anterior is not None and anterior.type == "FUNC" and p.type == "ID" and abierto is not None:
         _error(p.lineno, columna(codigo, p.lexpos),
-               f"Go no permite declarar la función '{p.value}' dentro de otra función.",
+               R_SUPERIOR, f"Go no permite declarar la función '{p.value}' dentro de otra función.",
                f"Declárala fuera, en el nivel superior, o usa una función literal: "
                f"{p.value} := func() {{ ... }}.")
         return
@@ -1825,12 +1830,12 @@ def p_error(p):
         # El token es el primero de su línea: lo que falta está al final de
         # la línea anterior (p. ej. un ')' sin cerrar).
         _error(anterior.lineno, _fin_de(anterior),
-               f"La línea {anterior.lineno} quedó incompleta: después de '{anterior.value}' "
+               R_INCOMP, f"La línea {anterior.lineno} quedó incompleta: después de '{anterior.value}' "
                f"no se esperaba '{p.value}' (línea {p.lineno}).",
                "Revisa si falta cerrar un paréntesis ')' o completar la instrucción.")
         return
 
-    _error(p.lineno, columna(codigo, p.lexpos), f"Token inesperado: '{p.value}'.",
+    _error(p.lineno, columna(codigo, p.lexpos), R_ORDEN, f"Token inesperado: '{p.value}'.",
            "Revisa el orden de la instrucción: puede faltar un operador, una coma, "
            "un ';' o una llave antes de este punto.")
 
@@ -1970,7 +1975,7 @@ def analizar_sintactico(codigo: str) -> tuple[Nodo | None, list[ErrorAnalisis]]:
     ast = _parser().parse(codigo, lexer=_memoria, tracking=True)
     for guarda in _guardas:
         _error(guarda.linea, guarda.columna,
-               "'.(type)' solo puede ir en la cabecera de un switch de tipos.",
+               R_CTRL, "'.(type)' solo puede ir en la cabecera de un switch de tipos.",
                "Para revisar un tipo concreto usa x.(T); para varios, switch v := x.(type) { ... }.")
     # Las validaciones al reducir y p_error se registran en distinto orden.
     return ast, sorted(_errores, key=lambda e: (e.linea, e.columna))
