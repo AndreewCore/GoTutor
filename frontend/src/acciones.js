@@ -2,6 +2,7 @@
 import * as G from './datos/guardados.js';
 import * as almacenFirestore from './datos/almacen-firestore.js';
 import * as almacenLocal from './datos/almacen-local.js';
+import {elegirEnCodigo, elegirToken, previsualizar} from './arbol/vista.js';
 import {cerrarSesion, iniciarSesion} from './auth.js';
 import {cerrarMenu, renderBar} from './barra.js';
 import {buscarCaso} from './datos/catalogo.js';
@@ -225,6 +226,11 @@ document.addEventListener('click', ev => {
   const m = t.closest('[data-modal]');
   if (m && m.type !== 'submit') { modalAction(m.dataset.modal)(); return; }
 
+  // El Cuaderno no tiene cursor de texto: allí se elige tocando el código.
+  const pieza = t.closest('.nb-code .tk'), fila = t.closest('.tokens tr');
+  if (pieza) { elegirEnCodigo(...pieza.dataset.pos.split(':').map(Number)); return; }
+  if (fila) { elegirToken(+fila.dataset.tok); return; }
+
   const a = t.closest('[data-act]');
   if (!a) return;
   switch (a.dataset.act) {
@@ -324,7 +330,7 @@ document.addEventListener('drop', ev => {
 // Resalta en el editor el token o la línea del elemento bajo el cursor.
 document.addEventListener('mouseover', ev => {
   document.querySelectorAll('.ed .hl, .ed .hl-line').forEach(n => n.classList.remove('hl', 'hl-line'));
-  if (ev.target.closest('.ed')) return;
+  if (previsualizar(ev.target) || ev.target.closest('.ed')) return;
   const tk = ev.target.closest('[data-pos]');
   const ln = !tk && ev.target.closest('[data-line]');
   const el = tk ? $(`#hlayer .tk[data-pos="${tk.dataset.pos}"]`) : ln ? $(`#hlayer .ln[data-ln="${ln.dataset.line}"]`) : null;

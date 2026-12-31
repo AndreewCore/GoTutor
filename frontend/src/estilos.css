@@ -141,6 +141,11 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .k-err{color:var(--err)}
 .tk.hl{background:var(--hl);outline:1px solid var(--accent);border-radius:2px}
 
+/* Lo que abarca el nodo elegido. Con el foco en el editor queda solo el subrayado, por la selección. */
+.tk.sel{background:var(--hl);box-shadow:inset 0 -2px 0 var(--accent)}
+.ed-code:focus-within .tk.sel{background:none}
+.nb-code .tk{pointer-events:auto;cursor:pointer}
+
 /* Editor (editable y de solo lectura comparten la misma rejilla) */
 .ed-scroll{flex:1;min-height:0;overflow:auto;background:var(--surface)}
 .ed-inner{display:grid;grid-template-columns:auto minmax(max-content,1fr);min-height:100%}
@@ -170,6 +175,8 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .tbl td.m{font-family:var(--f-code)}
 .tbl td.n{color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;font-family:var(--f-code)}
 .tbl tr[data-ti]:hover,.tbl tr[data-line]:hover{background:var(--hl)}
+.tokens tr{cursor:pointer}
+.tbl tr.sel{background:var(--hl);box-shadow:inset 3px 0 0 var(--accent)}
 .tbl tr.bad td{color:var(--err)}
 .ttype{font:600 11px var(--f-code);padding:1px 6px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line);white-space:nowrap}
 .ttype.c-kw{color:var(--sx-kw)}.ttype.c-type{color:var(--sx-type)}.ttype.c-str{color:var(--sx-str)}.ttype.c-num{color:var(--sx-num)}
@@ -178,17 +185,56 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .ast{font:12.5px/1.5 var(--f-code);padding:10px 12px}
 .ast details{margin-left:14px;border-left:1px dashed var(--line);padding-left:8px}
 .ast > details{margin-left:0;border-left:0;padding-left:0}
-.ast summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px;padding:1px 4px;border-radius:6px}
+.ast summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:8px;padding:3px 4px;border-radius:6px}
 .ast summary::-webkit-details-marker{display:none}
 .ast summary::before{content:"▸";color:var(--muted);width:10px;flex:none}
 .ast details[open] > summary::before{content:"▾"}
-.ast .leaf{display:flex;gap:8px;align-items:baseline;margin-left:14px;padding:1px 4px 1px 22px;border-left:1px dashed var(--line)}
-.ast summary:hover,.ast .leaf:hover{background:var(--hl)}
+.ast .leaf{display:flex;gap:8px;align-items:baseline;width:calc(100% - 14px);margin-left:14px;padding:3px 4px 3px 22px;border:0;border-left:1px dashed var(--line);background:none;font:inherit;text-align:left;cursor:pointer}
+.ast summary:hover,.ast .leaf:hover,.ast .sel{background:var(--hl)}
+.ast .sel{box-shadow:inset 3px 0 0 var(--accent)}
 .ast .nt{color:var(--sx-kw);font-weight:600}
 .ast .nd{color:var(--sx-str)}
 .ast .nl{color:var(--muted);margin-left:auto;font-size:11px;padding-left:10px}
 .ast .bad .nt,.ast .bad .nd{color:var(--err)}
 .ast .bad .nt::after{content:" ⚠"}
+
+/* Árbol interactivo */
+.arbol{display:flex;flex-direction:column;height:100%;min-height:420px}
+.arbol:has(.ast){min-height:0}
+.ar-barra{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px}
+.conmutador{display:flex}
+.conmutador .btn:first-child{border-radius:999px 0 0 999px;border-right-width:0}
+.conmutador .btn:last-child{border-radius:0 999px 999px 0}
+.conmutador .btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.paso{flex:1 1 140px;min-width:0;accent-color:var(--accent)}
+.ar-info{flex:none;margin:0;padding:6px 12px;min-height:3.9em;font-size:13px;color:var(--ink);background:var(--surface-2);border-block:1px dashed var(--line);overflow-wrap:anywhere}
+.ar-info code{font:12px var(--f-code);color:var(--sx-str)}
+.ar-marco{flex:1;min-height:0;position:relative;display:flex}
+/* Los gestos los maneja el dibujo; sin esto el navegador desplazaría la página a la vez. */
+.ar-lienzo{flex:1;width:100%;min-height:240px;display:block;touch-action:none;cursor:grab;user-select:none}
+.ar-lienzo:active{cursor:grabbing}
+.ar-lienzo:focus{outline:none}
+.ar-lienzo:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+.ar-zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:4px}
+.rama{fill:none;stroke:var(--field);stroke-width:1.5}
+.rama.camino{stroke:var(--accent);stroke-width:3}
+.an{cursor:pointer;color:var(--sx-kw)}
+.an text{font:12px var(--f-code);text-anchor:middle;pointer-events:none}
+.an rect{fill:var(--surface);stroke:var(--field);stroke-width:1.5}
+.an .t{fill:currentColor;font-weight:600}
+.an .d{fill:var(--sx-str)}
+.an.tok rect{fill:var(--surface-2)}
+.an.tok .t{fill:var(--muted);font-weight:400}
+.an.tok .d{fill:currentColor;font-weight:600}
+.an.bad rect{fill:var(--err-soft);stroke:var(--err)}
+.an.bad .t,.an.bad .d{fill:var(--err)}
+.an.en rect,.an.hl rect,.an:hover rect{fill:var(--hl)}
+.an.sel > rect{fill:var(--sun);stroke:var(--sun-ink)}
+.an.sel > .t,.an.sel > .d{fill:var(--sun-ink)}
+.ar-lienzo:focus-visible .activo > rect{stroke:var(--accent);stroke-width:4}
+.an .plegar rect{fill:none;stroke:none;pointer-events:all}
+.plegar circle{fill:var(--accent);stroke:var(--surface);stroke-width:1.5}
+.an .plegar text{fill:var(--accent-ink);font-weight:600}
 
 .errs{list-style:none;margin:0;padding:8px 14px 14px}
 .err{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:10px 12px;border-radius:14px;background:var(--err-soft)}
@@ -354,7 +400,7 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 }
 /* Sin ligaduras: el alumno debe ver '>=' o '++' tal como los lee el lexer.
    Va al final porque el atajo `font` restablece font-variant-ligatures. */
-pre,textarea,.ed-code *,.gutter,.ttype,.tbl td.m,.ast,.ast *{font-variant-ligatures:none!important;font-feature-settings:"liga" 0,"calt" 0!important}
+pre,textarea,.an text,.ar-info code,.ed-code *,.gutter,.ttype,.tbl td.m,.ast,.ast *{font-variant-ligatures:none!important;font-feature-settings:"liga" 0,"calt" 0!important}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }

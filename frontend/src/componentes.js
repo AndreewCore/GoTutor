@@ -70,23 +70,16 @@ const pendiente = `<div class="empty"><b>Fase pendiente</b>Esta fase se ejecuta 
 function tokensTable(tokens, code) {
   if (!tokens.length) return `<div class="empty"><b>Sin tokens</b>El archivo está vacío o solo tiene comentarios.</div>`;
   const cats = categoriasPorPosicion(code);
-  return `<table class="tbl"><thead><tr><th>#</th><th>Token</th><th>Lexema</th><th>Lín.</th><th>Col.</th></tr></thead><tbody>
-    ${tokens.map((t, k) => `<tr data-pos="${t.linea}:${t.columna}" data-line="${t.linea}">
+  return `<table class="tbl"><thead><tr><th>#</th><th>Token</th><th>Lexema</th><th>Lín.</th><th>Col.</th></tr></thead><tbody class="tokens">
+    ${tokens.map((t, k) => `<tr data-tok="${k}" data-pos="${t.linea}:${t.columna}" data-line="${t.linea}">
       <td class="n">${k + 1}</td><td><span class="ttype c-${cats.get(`${t.linea}:${t.columna}`) || 'op'}">${esc(t.tipo)}</span></td><td class="m">${esc(t.valor)}</td><td class="n">${t.linea}</td><td class="n">${t.columna}</td></tr>`).join('')}
   </tbody></table>`;
 }
 
-/** Un nodo del AST: hoja o <details> desplegable. */
-function astNode(n) {
-  const bad = n.error ? ' bad' : '';
-  const head = `<span class="nt">${esc(n.tipo)}</span>${n.dato ? `<span class="nd">${esc(n.dato)}</span>` : ''}<span class="nl">L${n.linea}</span>`;
-  if (!n.hijos.length) return `<div class="leaf${bad}" data-line="${n.linea}">${head}</div>`;
-  return `<details open class="${bad}"><summary data-line="${n.linea}">${head}</summary>${n.hijos.map(astNode).join('')}</details>`;
-}
-
+/** Lugar del árbol: lo llena montarArbol (arbol/vista.js) cuando ya está en la página. */
 function astHTML(data) {
   if (!data.ast) return `<div class="empty"><b>El árbol no se pudo construir</b>Corrige los errores sintácticos para que el parser pueda armarlo.</div>`;
-  return `<div class="ast">${astNode(data.ast)}</div>`;
+  return '<div class="arbol" data-arbol></div>';
 }
 
 function symbolsHTML(simbolos) {

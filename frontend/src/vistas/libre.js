@@ -1,6 +1,7 @@
 /** Vista Análisis libre: editor + salida de la fase + tutor. */
 import * as api from '../api.js';
 import * as G from '../datos/guardados.js';
+import {elegirEnCodigo, montarArbol, repintarEnlace} from '../arbol/vista.js';
 import {PHASES} from '../datos/tutor.js';
 import {errorsHTML, fileSelHTML, panel, salidaFase, statusText, stepClass, todosLosErrores, tutorHTML} from '../componentes.js';
 import {activeFile, currentExample, isMulti, persistDraft, resultadoVigente, st, ui} from '../estado.js';
@@ -90,6 +91,7 @@ export function refreshEditor() {
   const pill = $('#savepill');
   pill.className = `pill ${cls}`;
   pill.innerHTML = `<i></i>${txt}`;
+  repintarEnlace();
 }
 
 /** Vuelve a dibujar stepper, salida, tutor y el botón Analizar. */
@@ -102,6 +104,7 @@ export function refreshResults() {
   const btn = $('#analyzebtn');
   btn.disabled = st.analizando;
   btn.innerHTML = analyzeBtn();
+  montarArbol(data, activeFile().code, activeFile().name);
 }
 
 /** Conecta el textarea con el estado del borrador. */
@@ -123,6 +126,8 @@ export function bindEditor() {
     const before = ta.value.slice(0, ta.selectionStart);
     const ln = before.split('\n').length, col = before.length - before.lastIndexOf('\n');
     $('#caret').textContent = `Ln ${ln}, Col ${col}`;
+    // Con texto seleccionado no se cambia de nodo: el alumno está editando o copiando.
+    if (ta.selectionStart === ta.selectionEnd) elegirEnCodigo(ln, col);
   };
   ta.addEventListener('input', onChange);
   ta.addEventListener('keyup', updateCaret);
@@ -135,6 +140,7 @@ export function bindEditor() {
     }
   });
   refreshEditor();
+  montarArbol(resultadoVigente(), activeFile().code, activeFile().name);
 }
 
 /** Envía el archivo activo al analizador y muestra el resultado. */
