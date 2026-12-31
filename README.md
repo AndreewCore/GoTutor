@@ -42,6 +42,7 @@ GoTutor/
     └── src/
         ├── vistas/           Ejemplos, Análisis libre, Guardados, Cuaderno, Documentación
         ├── datos/            ejemplos, reglas de la especificación, textos del tutor y guardados
+        ├── estilos.css       paletas clara y oscura, y estilos de toda la interfaz
         ├── nube/firebase.js  esqueleto de login con Google (pendiente)
         └── …
 ```
@@ -330,6 +331,17 @@ que hay que evitar es que una entrada agote el servidor.
 | `GOTUTOR_LOGS` | `1` escribe los logs de abajo | `1` con `python app.py`; apagado con `app:app` |
 | `GOTUTOR_PROXIES` | Cuántos proxies de confianza hay delante, para leer la IP real | `0` |
 | `GOTUTOR_ANALISIS_POR_MINUTO` | Límite por IP | `60` |
+
+## Tema claro y oscuro
+
+El selector de la barra ofrece **Automático** (sigue al sistema), **Claro** y
+**Oscuro**, y recuerda la elección en el navegador. `frontend/public/tema.js` lo
+aplica antes de dibujar la página, para que no haya destello.
+
+Los colores se escriben solo en los dos bloques de tokens de
+`frontend/src/estilos.css`. `backend/tests/test_tema.py` comprueba que no haya
+colores fijos en otro sitio y que cada combinación cumpla contraste AA: 4.5:1 en
+textos y 3:1 en bordes de campos y foco. Una combinación nueva se agrega ahí.
 
 ## Logs
 

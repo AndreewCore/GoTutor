@@ -4,13 +4,14 @@ import {categoriasPorPosicion} from './resaltado.js';
 import {ui} from './estado.js';
 import {countNodes, esc, lineCount, plural} from './util.js';
 
+/** Mascota; sus colores salen de los tokens de estilos.css para seguir el tema. */
 export const MASCOT = `<svg class="mascot" viewBox="0 0 80 90" aria-hidden="true">
-  <ellipse cx="40" cy="52" rx="30" ry="34" fill="#7fd3ec"/>
-  <ellipse cx="13" cy="24" rx="7" ry="8" fill="#7fd3ec"/><ellipse cx="67" cy="24" rx="7" ry="8" fill="#7fd3ec"/>
-  <circle cx="28" cy="38" r="11" fill="#fff" stroke="#1d3a4d" stroke-width="2"/><circle cx="52" cy="38" r="11" fill="#fff" stroke="#1d3a4d" stroke-width="2"/>
-  <circle cx="31" cy="39" r="4.5" fill="#1d3a4d"/><circle cx="49" cy="39" r="4.5" fill="#1d3a4d"/>
-  <ellipse cx="40" cy="53" rx="6" ry="4" fill="#f2c6a0"/><rect x="36.5" y="56" width="7" height="7" rx="1" fill="#fff" stroke="#1d3a4d" stroke-width="1.2"/>
-  <ellipse cx="22" cy="84" rx="7" ry="4" fill="#f2c6a0"/><ellipse cx="58" cy="84" rx="7" ry="4" fill="#f2c6a0"/>
+  <ellipse cx="40" cy="52" rx="30" ry="34"/>
+  <ellipse cx="13" cy="24" rx="7" ry="8"/><ellipse cx="67" cy="24" rx="7" ry="8"/>
+  <circle class="eye" cx="28" cy="38" r="11"/><circle class="eye" cx="52" cy="38" r="11"/>
+  <circle class="pupil" cx="31" cy="39" r="4.5"/><circle class="pupil" cx="49" cy="39" r="4.5"/>
+  <ellipse class="skin" cx="40" cy="53" rx="6" ry="4"/><rect class="eye tooth" x="36.5" y="56" width="7" height="7" rx="1"/>
+  <ellipse class="skin" cx="22" cy="84" rx="7" ry="4"/><ellipse class="skin" cx="58" cy="84" rx="7" ry="4"/>
 </svg>`;
 
 const ARCHIVO = {lex:'lexico.py', syn:'sintactico.py', sem:'semantico/'};
