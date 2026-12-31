@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from analizador.lexico import analizar_lexico
+from analizador.punto_y_coma import _CIERRAN_LINEA
 from analizador.sintactico import analizar_sintactico
 
 RAIZ = Path(__file__).resolve().parents[2]
@@ -45,11 +46,30 @@ def en_main(cuerpo: str) -> str:
     return f"package main\nfunc main() {{\n{cuerpo}\n}}\n"
 
 
+def en_vertical(codigo: str) -> str:
+    """El mismo programa con un salto de línea tras cada token donde Go no inserta un ';'."""
+    salida = []
+    for t in analizar_lexico(codigo)[0]:
+        automatico = t.tipo == "PUNTO_COMA" and t.valor != ";"
+        salida.append(";\n" if automatico else t.valor + (" " if t.tipo in _CIERRAN_LINEA else "\n"))
+    return "".join(salida)
+
+
 class PruebasInvariantes(unittest.TestCase):
     def test_todos_los_programas(self):
+        self._revisar(programas())
+
+    def test_todos_los_programas_en_vertical(self):
+        """Con cada token en su línea, una línea tomada de otro token sale a la luz."""
+        validos = [(n, en_vertical(c)) for n, c in programas() if not analizar_sintactico(c)[1]]
+        for nombre, codigo in validos:
+            self.assertEqual(analizar_sintactico(codigo)[1], [], nombre)
+        self._revisar(validos)
+
+    def _revisar(self, casos):
         """Cada rango es válido, cabe en el del padre y su posición es la de uno de sus tokens."""
         revisados = 0
-        for nombre, codigo in programas():
+        for nombre, codigo in casos:
             tokens, _ = analizar_lexico(codigo)
             ast, errores = analizar_sintactico(codigo)
             if ast is None:
@@ -101,6 +121,12 @@ class PruebasRangos(unittest.TestCase):
             # Con varios nombres, cada declaración va de su nombre a su valor.
             (en_main("var a, b int = 1, 2"), "VarDecl", ["a , b int = 1", "b int = 1 , 2"]),
             (en_main("var a, b = f()"), "ValueSpec", ["var a , b = f ( )"]),
+            (en_main("var x = 1, 2"), "Names", ["x"]),
+            # Un tipo entre paréntesis los incluye, también dentro de la declaración.
+            (en_main("var x (int)"), "VarDecl", ["var x ( int )"]),
+            (en_main("var x chan (<-chan int)"), "VarDecl", ["var x chan ( <- chan int )"]),
+            ("package main\nfunc f(a (int)) (b (string))\n", "Param", ["a ( int )", "b ( string )"]),
+            ("package main\ntype T[P *(C),] int\n", "TypeParam", ["P * ( C )"]),
             (en_main("var (\na = 1\nb = 2\n)"), "VarDecl", ["a = 1", "b = 2"]),
             (en_main("const (\nA = iota\nB\n)"), "ConstDecl", ["A = iota", "B"]),
             ('package main\nimport "fmt"\n', "ImportDecl", ['import "fmt"']),

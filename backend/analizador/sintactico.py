@@ -430,13 +430,13 @@ def _armar_spec(clase: str, spec: dict, linea_decl: int | None, palabra: tuple[i
     # Fuera de un grupo, un solo nombre conserva la línea de `var`/`const`, como antes.
     linea = (lambda l: linea_decl) if linea_decl and len(nombres) == 1 else (lambda l: l)
     # Con varios nombres, cada nodo va desde su nombre hasta su valor.
-    if linea_decl and len(nombres) == 1:
-        nombres = [(n, l, _unir(palabra, r)) for n, l, r in nombres]
+    una_sola = linea_decl and len(nombres) == 1
+    declarados = [(n, l, _unir(palabra, r) if una_sola else r) for n, l, r in nombres]
     if valores is None:
-        return [_nodo(tipo_nodo, n, linea(l), [tipo] if tipo else [], rango=r) for n, l, r in nombres]
+        return [_nodo(tipo_nodo, n, linea(l), [tipo] if tipo else [], rango=r) for n, l, r in declarados]
     if len(valores) == len(nombres):
         return [_nodo(tipo_nodo, n, linea(l), [tipo, v] if tipo else [v], rango=r)
-                for (n, l, r), v in zip(nombres, valores)]
+                for (n, l, r), v in zip(declarados, valores)]
     hijos = [_nodo("Names", "", nombres[0][1], [_nodo("Ident", n, l, rango=r) for n, l, r in nombres])]
     if tipo:
         hijos.append(tipo)
@@ -907,8 +907,15 @@ def p_tipo(p):
     if len(p) == 2:
         p[0] = p[1]
     else:
-        p[0] = p[2]
+        p[0] = _entre_parentesis(p)
         p[0].es_nombre = False  # `(x)` es un tipo: no puede nombrar un parámetro
+
+
+def _entre_parentesis(p) -> Nodo:
+    """El tipo de `( tipo )`, que pasa a cubrir también los paréntesis."""
+    p[2].desde, p[2].hasta = _rango(p, 1, 3)
+    p[2].columna = _memoria.columna_en(p[2].linea, p[2].desde, p[2].hasta)
+    return p[2]
 
 
 def p_tipo_sin_paren(p):
@@ -931,7 +938,7 @@ def p_tipo_sin_paren(p):
                            | tipo_interfaz
                            | tipo_func
                            | tipo_chan"""
-    p[0] = p[1] if len(p) == 2 else p[2]
+    p[0] = p[1] if len(p) == 2 else _entre_parentesis(p)
 
 
 def p_nombre_tipo(p):
@@ -1041,7 +1048,7 @@ def p_tipo_elemento_chan(p):
     if p.slice[0].type == "tipo_chan_con_chan":
         p_tipo_chan(p)
     else:
-        p[0] = p[1] if len(p) == 2 else p[2]
+        p[0] = p[1] if len(p) == 2 else _entre_parentesis(p)
 
 
 def p_llave(p):
@@ -1673,8 +1680,8 @@ def _inicio(p, i: int) -> Nodo:
     """Nodo Init con la sentencia inicial de un if/switch/for (o vacío)."""
     if p[i] is not None:
         _validar_sentencia_simple(p, i)
-    linea = p.lineno(1)
-    return _nodo("Init", "", linea, [p[i]] if p[i] is not None else [])
+        return _nodo("Init", "", p[i].linea, [p[i]])
+    return _nodo("Init", "", p.lineno(1))
 
 
 def p_sentencia_switch(p):
@@ -1740,7 +1747,7 @@ def p_clausula(p):
     if p.slice[1].type == "CASE":
         valores = p[2]
         # Un valor: [valor, sentencias...] como en el avance 2; varios van en ExprList.
-        cabeza = valores[0] if len(valores) == 1 else _nodo("ExprList", "", p.lineno(1), valores)
+        cabeza = valores[0] if len(valores) == 1 else _nodo("ExprList", "", valores[0].linea, valores)
         p[0] = _nodo("CaseClause", "case", p.lineno(1), [cabeza, *_sin_nulos(p[4])])
     else:
         p[0] = _nodo("CaseClause", "default", p.lineno(1), _sin_nulos(p[3]))
