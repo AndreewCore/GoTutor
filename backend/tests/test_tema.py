@@ -23,13 +23,13 @@ TEXTO = {
     "accent": ["bg", "surface", "surface-2", "accent-soft"],
     "accent-dark": ["bg", "surface", "accent-soft", "sun-soft"],
     "accent-ink": ["accent", "accent-dark"],
-    "err": ["bg", "surface", "surface-2", "err-soft", "hl"],
+    "err": ["bg", "surface", "surface-2", "err-soft", "hl", "select"],
     "err-ink": ["err"],
     "ok": ["bg", "surface", "ok-soft", "accent-soft"],
     "warn": ["sun-soft"],
     "sun-ink": ["sun"],
     "surface": ["ink"],
-    **{token: ["surface", "surface-2", "hl"] for token in _SINTAXIS},
+    **{token: ["surface", "surface-2", "hl", "select"] for token in _SINTAXIS},
 }
 # Bordes de campos y anillo de foco. Mínimo 3:1.
 CONTROLES = {
