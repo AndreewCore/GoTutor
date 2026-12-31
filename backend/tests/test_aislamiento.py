@@ -85,14 +85,14 @@ class PruebasBateria(unittest.TestCase):
 
         def pedir(caso):
             """Envía un caso y devuelve su nombre y la respuesta."""
-            nombre, codigo = caso
-            ip = f"10.0.0.{len(nombre)}"  # varias, para que no espere por el cupo de un solo cliente
+            i, (nombre, codigo) = caso
+            ip = f"10.0.0.{i}"  # una por caso, para que ninguno espere por el cupo de un cliente
             return nombre, app.test_client().post("/api/analizar", json={"codigo": codigo},
                                                   environ_base={"REMOTE_ADDR": ip})
 
         # En paralelo, como llegarían de verdad; no más que los cupos, para no medir la cola.
         with ThreadPoolExecutor(aislamiento.SIMULTANEOS) as hilos:
-            for nombre, r in hilos.map(pedir, HOSTILES.items()):
+            for nombre, r in hilos.map(pedir, enumerate(HOSTILES.items(), 1)):
                 with self.subTest(caso=nombre):
                     self.assertIn(r.status_code, (200, 422), r.get_data(as_text=True)[:300])
                     if r.status_code == 422:
@@ -195,8 +195,10 @@ class PruebasProceso(unittest.TestCase):
 
     def test_peticiones_simultaneas_no_se_mezclan(self):
         nombres = [f"variable{i}" for i in range(8)]
+        # Un cliente por petición: con uno solo, la mitad esperaría un cupo y una máquina lenta la rechazaría.
         with ThreadPoolExecutor(aislamiento.SIMULTANEOS) as hilos:
-            for nombre, r in zip(nombres, hilos.map(lambda n: aislamiento.analizar(en_main(f"\t{n}()")), nombres)):
+            respuestas = hilos.map(lambda n: aislamiento.analizar(en_main(f"\t{n}()"), cliente=n), nombres)
+            for nombre, r in zip(nombres, respuestas):
                 errores = json.loads(r)["fases"]["sem"]["errores"]
                 self.assertEqual(len(errores), 1)
                 self.assertIn(nombre, errores[0]["mensaje"])
