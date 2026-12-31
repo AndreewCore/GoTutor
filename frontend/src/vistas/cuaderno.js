@@ -1,6 +1,7 @@
 /** Vista Cuaderno: un programa guardado, fase por fase, con notas del alumno. */
 import * as api from '../api.js';
 import * as G from '../datos/guardados.js';
+import {montarArbol} from '../arbol/vista.js';
 import {errorsHTML, fileSelHTML, panel, salidaFase, todosLosErrores, tutorCompact} from '../componentes.js';
 import {st, ui} from '../estado.js';
 import {codeView} from '../resaltado.js';
@@ -76,12 +77,14 @@ export function rerenderNb() {
   code.querySelector('.sub').textContent = `Solo lectura, ${plural(lineCount(file.code), 'línea', 'líneas')}${s.files.length > 1 ? `, ${s.files.length} archivos` : ''}`;
   code.querySelector('.ed-scroll').outerHTML = codeView(file.code, {errors:todosLosErrores(nb && nb.data)});
   for (const ph of ['lex', 'syn', 'sem']) $(`#nb-${ph}`).innerHTML = celdaFase(s, ph);
+  montarArbol(nb && nb.data, file.code, file.name);
 }
 
 /** Analiza el archivo mostrado en el Cuaderno (si no está ya analizado). */
 export async function analizarNb() {
   const s = G.buscar(ui.param);
-  if (!s || nbVigente(s)) return;
+  if (!s) return;
+  if (nbVigente(s)) { montarArbol(nbVigente(s).data, archivoNb(s).code, archivoNb(s).name); return; }
   const clave = claveNb(s);
   const {name, code} = archivoNb(s);
   st.nb = {clave, cargando:true};

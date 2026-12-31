@@ -79,7 +79,8 @@ http://localhost:8000.
 Un cambio en el analizador se ve en el siguiente análisis, porque cada uno corre
 en un proceso nuevo; un cambio en `app.py` sí pide reiniciar.
 
-Pruebas: `cd backend && python -m unittest -v`.
+Pruebas: `cd backend && python -m unittest -v`, y `cd frontend && pnpm test` para el
+modelo del [árbol interactivo](#árbol-interactivo).
 
 - `test_lexico.py`, `test_punto_y_coma.py`: cada apartado de «Lexical elements»
   de la especificación de Go y la inserción automática de `;`. Los rangos
@@ -355,6 +356,37 @@ que hay que evitar es que una entrada agote el servidor.
 | `GOTUTOR_PROXIES` | Cuántos proxies de confianza hay delante, para leer la IP real | `0` |
 | `GOTUTOR_ANALISIS_POR_MINUTO` | Límite por IP | `60` |
 
+## Árbol interactivo
+
+La fase sintáctica dibuja el árbol con los tokens como hojas. Un nodo que abarca un
+solo token (un nombre, un literal) ya es su hoja.
+
+- **Enlace.** Al elegir un nodo se iluminan su código y sus tokens; al poner el cursor
+  en el código (o tocarlo, en el Cuaderno) se elige su token en el árbol. La elección
+  se conserva al cambiar de fase.
+- **Moverse.** Arrastrar, pellizcar o la rueda; Ctrl + rueda acerca. El botón bajo cada
+  nodo pliega su rama.
+- **Construir paso a paso.** Repite el orden en que el parser arma los nodos, de las
+  hojas a la raíz. Con un nodo elegido construye solo esa rama.
+- **Exportar SVG.** Descarga el árbol como se ve, con sus ramas plegadas y los colores
+  del tema.
+- **Lista.** El mismo árbol como lista desplegable, sin las hojas de puntuación. La
+  elección entre dibujo y lista se recuerda.
+
+| Tecla | En el dibujo | Durante la construcción |
+|---|---|---|
+| ↑ / ↓ | Al padre / al primer hijo (abre la rama) | |
+| ← / → | A la rama vecina | Paso anterior / siguiente |
+| Inicio / Fin | A la raíz / al último nodo visible | Primer / último paso |
+| Intro o espacio | Pliega o abre la rama | Espacio: reproduce o pausa |
+| + / - / 0 | Acerca / aleja / ajusta | Igual |
+| Esc | | Termina |
+
+El código está en `frontend/src/arbol/`: `modelo.js` (funciones puras, con pruebas),
+`dibujo.js` (el SVG), `enlace.js` (iluminar el código) y `vista.js` (la interacción).
+Solo se dibuja la zona visible, así que un programa de 20 000 tokens se mueve sin
+trabarse.
+
 ## Tema claro y oscuro
 
 El selector de la barra ofrece **Automático** (sigue al sistema), **Claro** y
@@ -445,7 +477,7 @@ las funciones marcadas como pendientes.
 ## Integración continua
 
 GitHub Actions (`.github/workflows/ci.yml`) corre las pruebas del backend en
-Python 3.11 y 3.14, y `pnpm build` del frontend, en cada PR y en cada push a
+Python 3.11 y 3.14, y `pnpm test` y `pnpm build` del frontend, en cada PR y en cada push a
 `dev`, `staging` y `main`. Los PR hacia ramas de fase como `feature/lexico`
 no la corren. También falla si las pruebas dejan archivos sueltos
 en el repo (logs, `parsetab.py`).

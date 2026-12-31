@@ -1,4 +1,5 @@
 /** Router por hash: #ejemplos, #libre, #guardados, #guardado/<id>, #documentacion[/<sección>]. */
+import {desmontarArbol} from './arbol/vista.js';
 import {renderBar} from './barra.js';
 import {ui} from './estado.js';
 import {$} from './util.js';
@@ -19,6 +20,7 @@ export function route() {
   if (next !== ui.view || (param || null) !== ui.param) { ui.renaming = false; ui.nbFile = 0; }
   ui.view = next; ui.param = param || null; ui.menu = false; ui.fsel = null;
   const html = {ejemplos:viewEjemplos, libre:viewLibre, guardados:viewGuardados, guardado:() => viewCuaderno(ui.param), documentacion:viewDocumentacion}[ui.view]();
+  desmontarArbol();
   $('#view').innerHTML = html;
   $('#view').scrollTop = 0;
   renderBar();
