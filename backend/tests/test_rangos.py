@@ -19,6 +19,7 @@ def programas():
     """(nombre, código) de los programas del repositorio, con y sin errores."""
     for ruta in sorted([*(RAIZ / "algoritmos").rglob("*.go"), *(RAIZ / "backend/tests/datos").glob("*.go")]):
         yield ruta.name, ruta.read_text(encoding="utf-8")
+    yield "paréntesis", PARENTESIS
     casos = CATALOGO if isinstance(CATALOGO, list) else CATALOGO["casos"]
     for caso in casos:
         yield caso["id"], caso["codigo"]
@@ -55,6 +56,51 @@ def en_vertical(codigo: str) -> str:
     return "".join(salida)
 
 
+_PAREJAS = {"PAREN_DER": "PAREN_IZQ", "CORCHETE_DER": "CORCHETE_IZQ", "LLAVE_DER": "LLAVE_IZQ"}
+
+# Tipos entre paréntesis en cada sitio donde Go los acepta: es donde un rango queda a medias.
+PARENTESIS = """package main
+type A[P (C) | D,] int
+type B[P *(C) | (D),] int
+type E[P ([]int)] struct{}
+type F[P *(func()) | (string)] struct{}
+type G[P ((C)), Q ~(int) | (string)] int
+type H[P interface{ (C) }] map[(string)](int)
+type I struct {
+a, b (int)
+c [](int)
+d *(int)
+}
+type J interface { M((int)) (string) }
+var x (int) = (1)
+var y [2](int)
+var z chan (<-chan (int))
+var w T[(int), (string)]
+var u, v = (f)((1)), [](int){(1)}
+func (p (*T)) M(a, b (int), c ...(string)) ((int), (error)) {
+g := (func(x (int)) (int))(nil)
+h := m.((T))
+k := T[(int)]{}
+l := []([]int){{1}, {2}}
+switch q := (x).(type) {
+case (int), *(string):
+}
+return (g), (h)
+}
+"""
+
+
+def desparejados(tokens) -> bool:
+    """Indica si queda un paréntesis, corchete o llave sin su pareja."""
+    pila = []
+    for t in tokens:
+        if t.tipo in _PAREJAS.values():
+            pila.append(t.tipo)
+        elif t.tipo in _PAREJAS and (not pila or pila.pop() != _PAREJAS[t.tipo]):
+            return True
+    return bool(pila)
+
+
 class PruebasInvariantes(unittest.TestCase):
     def test_todos_los_programas(self):
         self._revisar(programas())
@@ -88,7 +134,12 @@ class PruebasInvariantes(unittest.TestCase):
                     if not errores:
                         self.assertIn((n.linea, n.columna),
                                       {(t.linea, t.columna) for t in tokens[n.desde:n.hasta + 1]}, n.tipo)
+                        self.assertFalse(desparejados(tokens[n.desde:n.hasta + 1]),
+                                         (n.tipo, " ".join(t.valor for t in tokens[n.desde:n.hasta + 1])))
         self.assertGreater(revisados, 5000)
+
+    def test_el_programa_con_parentesis_es_valido(self):
+        self.assertEqual([(e.linea, e.mensaje) for e in analizar_sintactico(PARENTESIS)[1]], [])
 
     def test_el_programa_abarca_todos_los_tokens(self):
         codigo = en_main("x := 1\n_ = x")

@@ -628,7 +628,8 @@ def _expr_a_tparam(e: Nodo) -> tuple[str | None, Nodo | None]:
     if e.tipo == "CallExpr" and e.dato and "." not in e.dato and len(e.hijos) == 1 and e.hijos[0].tipo != "Ellipsis":
         # `[P (int),]` se leyó como la llamada P(int).
         tipo = _expr_a_tipo(e.hijos[0])
-        return (e.dato, tipo) if tipo is not None else (None, None)
+        # Los paréntesis son del tipo, no de una llamada.
+        return (e.dato, _abarcar(tipo, (e.desde + 1, e.hasta))) if tipo is not None else (None, None)
     if e.tipo == "BinaryExpr" and e.dato == "*" and e.hijos[0].tipo == "Ident":
         base = _expr_a_tipo(e.hijos[1])
         if base is not None:
