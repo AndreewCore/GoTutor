@@ -441,6 +441,8 @@ function terminar() {
   const {e} = v, {raiz, encuadre} = e.pasos;
   e.pasos = null;
   e.encuadre = encuadre;
+  // El último paso puede estar en una rama que el alumno tenía plegada.
+  e.activo = raiz;
   armar();
   elegir(raiz, 'dibujo');
   mostrarNodo(raiz);
