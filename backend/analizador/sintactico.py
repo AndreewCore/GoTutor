@@ -258,10 +258,16 @@ def p_importaciones(p):
         p[0] = p[1] + p[4]
 
 
+def _abarcar(n: Nodo, rango: tuple[int, int] | None) -> Nodo:
+    """Extiende el rango de `n` para que cubra también `rango` y lo devuelve."""
+    n.desde, n.hasta = _unir(rango, _rango_nodo(n))
+    n.columna = _memoria.columna_en(n.linea, n.desde, n.hasta)
+    return n
+
+
 def _incluir(p, i: int, n: Nodo) -> None:
     """Extiende `n` para que también cubra el símbolo `i` (la palabra import o type)."""
-    n.desde, n.hasta = _unir(_rango(p, i), _rango_nodo(n))
-    n.columna = _memoria.columna_en(n.linea, n.desde, n.hasta)
+    _abarcar(n, _rango(p, i))
 
 
 def p_specs_import(p):
@@ -826,7 +832,8 @@ def _expr_a_tipo(e: Nodo) -> Nodo | None:
     if e.tipo == "SelectorExpr" and not e.hijos:
         return _tipo(e.dato, e.linea, rango=_rango_nodo(e))
     if e.tipo == "ParenExpr":
-        return _expr_a_tipo(e.hijos[0])
+        t = _expr_a_tipo(e.hijos[0])
+        return t and _abarcar(t, _rango_nodo(e))
     if e.tipo == "UnaryExpr" and e.dato == "*":
         base = _expr_a_tipo(e.hijos[0])
         return _tipo("*" + _texto(base), e.linea, [base], "puntero", _rango_nodo(e)) if base else None
@@ -913,9 +920,7 @@ def p_tipo(p):
 
 def _entre_parentesis(p) -> Nodo:
     """El tipo de `( tipo )`, que pasa a cubrir también los paréntesis."""
-    p[2].desde, p[2].hasta = _rango(p, 1, 3)
-    p[2].columna = _memoria.columna_en(p[2].linea, p[2].desde, p[2].hasta)
-    return p[2]
+    return _abarcar(p[2], _rango(p, 1, 3))
 
 
 def p_tipo_sin_paren(p):
