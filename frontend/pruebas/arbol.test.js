@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {svgCompleto} from '../src/arbol/dibujo.js';
 import {
-  ALTO, FILA, HUECO, abiertosIniciales, ancestros, cajasIniciales, construccion, crearModelo, distribuir, finDeToken, ocupaVariasLineas, recortar, recorrer, textoDe, tokenEn
+  ALTO, FILA, HUECO, abiertosIniciales, acortar, ancestros, cajasIniciales, construccion, crearModelo, distribuir, finDeToken, ocupaVariasLineas, recortar, recorrer, textoDe, tokenEn
 } from '../src/arbol/modelo.js';
 
 const tok = (tipo, valor, columna, linea = 1) => ({tipo, valor, linea, columna});
@@ -191,4 +191,6 @@ test('el SVG exportado escapa el código y no lleva caracteres que XML prohíbe'
 test('recortar no parte un emoji', () => {
   assert.equal(recortar('😀😀😀', 2), '😀…');
   assert.equal(recortar('a\n\tb'), 'a b');
+  assert.equal(acortar('"a  b\n c"', 40), '"a  b\n c"');
+  assert.equal(acortar('a  bcd', 4), 'a  …');
 });

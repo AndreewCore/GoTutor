@@ -10,7 +10,7 @@ import {ui} from '../estado.js';
 import {$, esc} from '../util.js';
 import {nodoSVG, ramasSVG, svgCompleto} from './dibujo.js';
 import {apagar, iluminar, revelar, revelarIluminado} from './enlace.js';
-import {ALTO, FILA, abiertosIniciales, ancestros, cajasIniciales, construccion, crearModelo, distribuir, hijosVisibles, ocupaVariasLineas, recortar, recorrer, textoDe, tokenEn} from './modelo.js';
+import {ALTO, FILA, abiertosIniciales, ancestros, cajasIniciales, construccion, crearModelo, distribuir, hijosVisibles, acortar, ocupaVariasLineas, recortar, recorrer, textoDe, tokenEn} from './modelo.js';
 
 const CLAVE_MODO = 'gotutor.arbol.modo';
 const CLAVE_TOKENS = 'gotutor.arbol.tokens';
@@ -353,7 +353,7 @@ function dibujarCajas() {
     const n = nodos[id], bad = n.error ? ' bad' : '';
     if (n.lexema !== undefined) {
       const color = v.colores.get(`${n.linea}:${n.columna}`) || 'op';
-      return `<button type="button" class="tx k-${color}${bad}" id="ar-${id}" data-n="${id}" title="${esc(n.tipoToken)}">${esc(recortar(n.lexema, 40))}</button>`;
+      return `<button type="button" class="tx k-${color}${bad}" id="ar-${id}" data-n="${id}" title="${esc(n.tipoToken)}">${esc(acortar(n.lexema, 40))}</button>`;
     }
     const abierta = cajas.has(id), hijos = abierta ? hijosVisibles(modelo, id, todos) : [];
     // Lo que cabe en una línea de código se lee en una línea de cajas.
@@ -373,7 +373,15 @@ function marcarCajas() {
   const el = $(`#ar-${sel}`, v.cajas);
   el.classList.add('sel');
   ancestros(modelo, sel).forEach(a => $(`#ar-${a}`, v.cajas).classList.add('camino'));
-  revelar($('.nm', el) || el, v.cajas);
+  mostrarCaja($('.nm', el) || el);
+}
+
+/** Desplaza las cajas en ambos ejes para que `el` no quede fuera ni detrás de la explicación. */
+function mostrarCaja(el) {
+  const c = v.cajas.getBoundingClientRect(), r = el.getBoundingClientRect();
+  const abajo = Math.min(c.bottom, $('.ar-pie', v.raiz).getBoundingClientRect().top) - 4;
+  if (r.top < c.top || r.bottom > abajo) v.cajas.scrollTop += (r.top + r.bottom - c.top - abajo) / 2;
+  if (r.left < c.left || r.right > c.right) v.cajas.scrollLeft += r.left - c.left - MARGEN;
 }
 
 /** Cambia qué cajas se ven, sin perder la selección ni el foco. */
