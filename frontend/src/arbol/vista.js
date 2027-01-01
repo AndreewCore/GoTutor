@@ -115,7 +115,7 @@ function armar() {
     destapar(e.activo);
     dibujarCajas();
     informar();
-    marcarCajas();
+    marcarCajas(true);
     return;
   }
   if (cual === 'lista') {
@@ -365,15 +365,15 @@ function dibujarCajas() {
   v.cajas.innerHTML = item(0, false);
 }
 
-/** Marca en las cajas el nodo elegido y su camino a la raíz. */
-function marcarCajas() {
+/** Marca en las cajas el nodo elegido y su camino a la raíz; con `mostrar`, desplaza hasta él. */
+function marcarCajas(mostrar) {
   v.cajas.querySelectorAll('.sel, .camino').forEach(el => el.classList.remove('sel', 'camino'));
   const {sel, modelo} = v.e;
   if (sel === null) return;
   const el = $(`#ar-${sel}`, v.cajas);
   el.classList.add('sel');
   ancestros(modelo, sel).forEach(a => $(`#ar-${a}`, v.cajas).classList.add('camino'));
-  mostrarCaja($('.nm', el) || el);
+  if (mostrar) mostrarCaja($('.nm', el) || el);
 }
 
 /** Desplaza las cajas en ambos ejes para que `el` no quede fuera ni detrás de la explicación. */
@@ -393,7 +393,8 @@ function cambiarCajas(cambio) {
   let id = e.sel;
   while (id !== null && !visible(id)) id = nodo(id).padre;
   dibujarCajas();
-  if (id !== e.sel) elegir(id, 'lista'); else marcarCajas();
+  // Si la selección sigue a la vista o en otra rama, el alumno se queda donde está mirando.
+  if (id !== e.sel) elegir(id, 'lista'); else marcarCajas(false);
 }
 
 /* ---------- Selección ---------- */
@@ -415,7 +416,7 @@ function elegir(id, origen) {
     e.pendiente = true;
     if (v.cajas) {
       if (destapar(id)) dibujarCajas();
-      marcarCajas();
+      marcarCajas(true);
     } else if (v.raiz) marcarLista();
   }
   repintarEnlace();
@@ -512,7 +513,9 @@ function alternar(id) {
   if (!nodo(id).hijos.length) return;
   if (v.cajas) {
     cambiarCajas(() => { if (!abiertos.delete(id)) abiertos.add(id); });
-    $(`[data-plegar="${id}"]`, v.cajas).focus({preventScroll:true});
+    const boton = $(`[data-plegar="${id}"]`, v.cajas);
+    boton.focus({preventScroll:true});
+    mostrarCaja(boton);
     return;
   }
   plegando(id, () => { if (!abiertos.delete(id)) abiertos.add(id); });
