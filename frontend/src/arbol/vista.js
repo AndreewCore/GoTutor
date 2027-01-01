@@ -216,6 +216,7 @@ function acercar(factor, px, py) {
 /** Encaja el árbol entero, o lo que quepa con el zoom mínimo. */
 function ajustar() {
   const {w, h} = tamano();
+  v.e.tocado = true;
   const k = Math.min((w - 2 * MARGEN) / v.dis.ancho, (h - MARGEN - v.altoPie) / v.dis.alto);
   encuadrar({x:MARGEN, y:MARGEN, k:limitar(k, ZOOM_MIN, 1)});
 }
@@ -260,10 +261,9 @@ function dibujar() {
     if (!nacido(id)) continue;
     const p = pos.get(id), suyos = hijos.get(id);
     if (suyos) {
-      const primero = pos.get(suyos[0]), ultimo = pos.get(suyos.at(-1));
-      if (Math.max(ultimo.y, p.y) >= z.y0 && Math.min(primero.y, p.y) <= z.y1 && p.x <= z.x1) {
+      if (p.y1 >= z.y0 && p.y0 <= z.y1 && p.x <= z.x1) {
         // Los extremos van siempre, para que el tronco llegue de punta a punta.
-        const cerca = suyos.filter((c, i) => i === 0 || i === suyos.length - 1 || (pos.get(c).y > z.y0 && pos.get(c).y < z.y1));
+        const cerca = suyos.filter(c => { const {y} = pos.get(c); return y === p.y0 || y === p.y1 || (y > z.y0 && y < z.y1); });
         const marca = id === actual ? actual !== 0 : dentro(id);
         ramas.push(ramasSVG(p, cerca.map(c => pos.get(c)), marca ? 'dentro' : ''));
         const sigue = camino.has(id) && suyos.find(c => camino.has(c));
@@ -271,7 +271,8 @@ function dibujar() {
       }
     }
     // El nodo activo se dibuja siempre: aria-activedescendant tiene que apuntar a algo.
-    if (id !== activo && (p.y + ALTO < z.y0 || p.y - ALTO > z.y1 || p.x > z.x1 || p.x + p.w < z.x0)) continue;
+    const fin = v.tipos && modelo.nodos[id].lexema !== undefined ? v.dis.anchoTipos : p.x + p.w;
+    if (id !== activo && (p.y + ALTO < z.y0 || p.y - ALTO > z.y1 || p.x > z.x1 || fin < z.x0)) continue;
     cajas.push(cajaSVG(modelo.nodos[id], p, {actual, activo, clase:id === actual ? 'sel' : camino.has(id) ? 'camino' : dentro(id) ? 'dentro' : ''}));
   }
   v.camara.innerHTML = ramas.join('') + marcadas.join('') + cajas.join('');

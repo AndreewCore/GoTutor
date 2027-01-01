@@ -13,6 +13,8 @@ const MAX_TEXTO = 20;
 // Filas que un padre puede bajar respecto a su primer hijo: en una función larga,
 // centrarlo lo dejaría lejos de donde empieza su código.
 const BAJADA = 7;
+// Sangría entre hermanos cuyas ramas se cruzan, para que cada una tenga su propio tronco.
+const SANGRIA = 12;
 
 /** Recorta un texto para que quepa en un nodo, sin partir un emoji. */
 export function recortar(s, max = MAX_TEXTO) {
@@ -154,38 +156,64 @@ export function abiertosIniciales(modelo, {ancho, filas, todos = false}) {
  * Posición de cada nodo visible, con la raíz a la izquierda y los tokens en una
  * columna a la derecha, uno por fila y en el orden del código.
  * Devuelve {orden, pos, hijos, ancho, alto, tipoX, anchoTipos}: `pos` va de id a
- * {x, y, w}, con x en el borde izquierdo e y en el centro; `hijos`, de cada nodo
+ * {x, y, w}, con x en el borde izquierdo e y en el centro, y en los nodos abiertos `y0` e `y1`,
+ * las de su primer y último hijo; `hijos`, de cada nodo
  * abierto a los que se dibujan. `tipoX` es donde va el tipo de cada token.
  */
 export function distribuir(modelo, abierto, raiz = 0, todos = false) {
   const {nodos} = modelo;
   const orden = recorrer(modelo, raiz, abierto, todos);
-  const pos = new Map(), hijos = new Map(), hojas = [];
-  let filas = 0, derecha = 0, hoja = 0, tipo = 0;
+  const pos = new Map(), hijos = new Map(), hojas = [], sangria = new Map();
+  const filas = [];
+  let derecha = 0, hoja = 0, tipo = 0, clave = 0;
   for (const id of orden) {
     const n = nodos[id], suyos = abierto(id) ? hijosVisibles(modelo, id, todos) : [];
     const p = {x:0, y:0, w:etiqueta(n, suyos.length > 0).ancho};
     pos.set(id, p);
-    if (suyos.length) hijos.set(id, suyos); else p.y = filas++ * FILA + ALTO / 2;
+    if (suyos.length) {
+      hijos.set(id, suyos);
+      let hasta = -1, cruces = 0;
+      for (const h of suyos) {
+        if (!nodos[h].hijos.length) continue;
+        cruces = nodos[h].desde <= hasta ? cruces + 1 : 0;
+        hasta = Math.max(hasta, nodos[h].hasta);
+        if (cruces) sangria.set(h, cruces * SANGRIA);
+      }
+    } else {
+      // Un nodo sin texto propio (una parte omitida, o un tipo que comparten dos nombres) va tras el anterior.
+      if (n.lexema !== undefined || n.hijos.length) clave = n.desde;
+      filas.push({p, clave});
+    }
     if (n.lexema !== undefined) {
       hojas.push(p);
       hoja = Math.max(hoja, p.w);
       tipo = Math.max(tipo, n.tipoToken.length * CARACTER);
       continue;
     }
-    if (id !== raiz) { const q = pos.get(n.padre); p.x = q.x + q.w + HUECO; }
+    if (id !== raiz) { const q = pos.get(n.padre); p.x = q.x + q.w + HUECO + (sangria.get(id) || 0); }
     derecha = Math.max(derecha, p.x + p.w);
   }
   const columna = derecha ? derecha + HUECO : 0;
   hojas.forEach(p => { p.x = columna; });
+  // En `var a, b = 1, 2` las ramas de a y b se cruzan: el orden de las filas lo da el código.
+  filas.sort((a, b) => a.clave - b.clave).forEach(({p}, i) => { p.y = i * FILA + ALTO / 2; });
   for (let i = orden.length - 1; i >= 0; i--) {
     const suyos = hijos.get(orden[i]);
     if (!suyos) continue;
-    const primero = pos.get(suyos[0]).y, ultimo = pos.get(suyos.at(-1)).y;
-    pos.get(orden[i]).y = Math.min((primero + ultimo) / 2, primero + BAJADA * FILA);
+    const p = pos.get(orden[i]);
+    p.y0 = Infinity;
+    p.y1 = -Infinity;
+    // Si las ramas se cruzan, dos hermanos podrían caer a la misma altura.
+    let previo = null;
+    for (const h of suyos) {
+      if (sangria.has(h) && hijos.has(h)) pos.get(h).y = Math.max(pos.get(h).y, previo + FILA);
+      if (nodos[h].hijos.length) previo = pos.get(h).y;
+    }
+    for (const h of suyos) { const {y} = pos.get(h); p.y0 = Math.min(p.y0, y); p.y1 = Math.max(p.y1, y); }
+    p.y = Math.min((p.y0 + p.y1) / 2, p.y0 + BAJADA * FILA);
   }
   const ancho = hojas.length ? columna + hoja : derecha;
-  return {orden, pos, hijos, ancho, alto:filas * FILA - FILA + ALTO, tipoX:ancho + 8, anchoTipos:hojas.length ? ancho + 8 + tipo : ancho};
+  return {orden, pos, hijos, ancho, alto:filas.length * FILA - FILA + ALTO, tipoX:ancho + 8, anchoTipos:hojas.length ? ancho + 8 + tipo : ancho};
 }
 
 /**

@@ -38,6 +38,12 @@ test('con rangos cruzados, cada nombre va con su declaración', () => {
     nodo('VarDecl', 'a', 1, 5, [nodo('BasicLit', '1', 5, 5)]), nodo('VarDecl', 'b', 3, 7, [nodo('BasicLit', '2', 7, 7)])]), tokens);
   const padre = t => nombre(m.nodos[m.nodos[m.deToken[t]].padre]);
   assert.deepEqual([padre(0), padre(1), padre(3)], ['Block ', 'VarDecl a', 'VarDecl b']);
+  // Las ramas se cruzan, pero los tokens se leen en el orden del código.
+  const {pos} = distribuir(m, () => true);
+  assert.deepEqual(tokens.map((_, t) => pos.get(m.deToken[t]).y), tokens.map((_, t) => t * FILA + ALTO / 2));
+  const [a, b] = m.nodos.filter(n => n.tipo === 'VarDecl').map(n => pos.get(n.id));
+  assert.deepEqual([a.y0, a.y1], [1, 5].map(t => t * FILA + ALTO / 2));
+  assert.ok(b.y - a.y >= FILA && b.x > a.x, 'cada rama con su altura y su tronco');
 });
 
 test('un nodo sin texto conserva su lugar entre los hermanos', () => {
