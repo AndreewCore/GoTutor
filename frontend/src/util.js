@@ -18,6 +18,16 @@ export const lineCount = code => code.replace(/\n$/, '').split('\n').length;
  */
 export const nuevoId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
+/** Descarga un texto como archivo. */
+export function descargar(nombre, contenido, tipo) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([contenido], {type:tipo}));
+  a.download = nombre;
+  a.click();
+  // Firefox empieza la descarga después del clic: revocar ya la cancelaría.
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 /** Fecha corta en español, p. ej. "2 nov, 14:05". */
 export const fmtDate = ts => new Intl.DateTimeFormat('es', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}).format(ts);
 

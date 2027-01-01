@@ -67,6 +67,30 @@ export async function cerrarSesionGoogle() {
   await A.signOut(auth);
 }
 
+/** Lo que Firebase guarda de la cuenta actual, para que el usuario pueda descargarlo. */
+export async function datosDeCuenta() {
+  const u = (await conectar()).auth.currentUser;
+  return {
+    uid:u.uid, nombre:u.displayName, correo:u.email, foto:u.photoURL,
+    creada:u.metadata.creationTime, ultimoIngreso:u.metadata.lastSignInTime
+  };
+}
+
+/** Vuelve a pedir la cuenta de Google, que Firebase exige antes de eliminarla. Devuelve su usuario. */
+export async function confirmarIdentidad() {
+  const {auth, A} = await conectar();
+  return (await A.reauthenticateWithPopup(auth.currentUser, new A.GoogleAuthProvider())).user;
+}
+
+/**
+ * Elimina la cuenta `usuario` y cierra la sesión. Sus programas se borran aparte y
+ * antes. No se usa la sesión actual: otra pestaña pudo entrar con otra cuenta.
+ */
+export async function eliminarUsuario(usuario) {
+  const {A} = await conectar();
+  await A.deleteUser(usuario);
+}
+
 /**
  * Token que identifica a la sesión ante el servidor, o null si no hay sesión o no
  * se pudo obtener. El SDK lo renueva al vencer; `renovar` pide uno nuevo ya.

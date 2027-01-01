@@ -206,6 +206,82 @@ test('pasar dos veces a la vez, o reintentar, no crea duplicados', async () => {
   assert.deepEqual(await migracion.porPasar(), []);
 });
 
+test('eliminar la cuenta borra todos sus programas y los de nadie más', async () => {
+  await entrar('beto');
+  await almacen.guardar(programa({name:'De Beto'}), beto);
+  const uid = await entrar('carla');
+  for (const id of ['s-uno', 's-dos', 's-tres']) await almacen.guardar(programa({id}), uid);
+  await assert.rejects(almacen.eliminarTodo(beto, 'op-0'));
+  await rechaza(escribir(`usuarios/${beto}/estado/eliminacion`, {desde:conexion.F.serverTimestamp(), por:'op-0', nueva:true}), 'cerrar otra cuenta');
+  await almacen.cerrarCuenta(uid, 'op-1');
+  await almacen.eliminarTodo(uid, 'op-1');
+  assert.deepEqual(await almacen.listar(uid), []);
+  assert.equal((await nube.datosDeCuenta()).correo, 'carla@example.com');
+  await rechaza(almacen.guardar(programa(), uid), 'guardar durante la eliminación');
+  // Otro dispositivo no puede empezar a la vez, ni quitar la marca si falla.
+  await assert.rejects(almacen.cerrarCuenta(uid, 'op-2'), /ya se está eliminando/);
+  await almacen.reabrirCuenta(uid, 'op-2');
+  await rechaza(almacen.guardar(programa(), uid), 'la marca sigue');
+  await almacen.reabrirCuenta(uid, 'op-1');
+  await almacen.guardar(programa(), uid);
+  // Una pestaña que despierta con la cuenta ya reabierta no borra lo nuevo.
+  await assert.rejects(almacen.eliminarTodo(uid, 'op-1'), /ya se está eliminando/);
+  assert.equal((await almacen.listar(uid)).length, 1);
+  await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0), por:'x', nueva:true}), 'una fecha inventada');
+  await almacen.cerrarCuenta(uid, 'op-3');
+  // Quien perdió la operación no sigue borrando.
+  await assert.rejects(almacen.eliminarTodo(uid, 'op-1'), /ya se está eliminando/);
+  assert.equal((await almacen.listar(uid)).length, 1);
+  await almacen.eliminarTodo(uid, 'op-3');
+  const carla = conexion.auth.currentUser;
+  // Otra pestaña entra con Beto antes de terminar: se elimina a Carla, no a él.
+  await entrar('beto');
+  await rechaza(almacen.reabrirCuenta(uid, 'op-3'), 'la marca de otra cuenta');
+  await nube.eliminarUsuario(carla);
+  assert.notEqual(await entrar('carla'), uid, 'al volver a entrar, la cuenta es otra');
+  assert.equal(await entrar('beto'), beto);
+  assert.deepEqual((await almacen.listar(beto)).map(p => p.name), ['De Beto']);
+});
+
+/** Pone la marca de eliminación de `uid` con `minutos` de antigüedad, como administrador del emulador. */
+async function marcaDeHace(minutos, uid, por) {
+  const url = `http://127.0.0.1:8080/v1/projects/demo-gotutor/databases/(default)/documents/usuarios/${uid}/estado/eliminacion`;
+  const desde = {timestampValue:new Date(Date.now() - minutos * 60000).toISOString()};
+  const r = await fetch(url, {
+    method:'PATCH', headers:{Authorization:'Bearer owner', 'Content-Type':'application/json'},
+    body:JSON.stringify({fields:{desde, por:{stringValue:por}}})
+  });
+  assert.equal(r.status, 200);
+}
+
+test('la marca de eliminación vence: a los 5 minutos cambia de operación y a las 2 horas deja guardar', async () => {
+  const uid = await entrar('dora');
+  await almacen.guardar(programa(), uid);
+  await marcaDeHace(4, uid, 'vieja');
+  await assert.rejects(almacen.cerrarCuenta(uid, 'nueva'), /ya se está eliminando/);
+  for (const minutos of [6, 119, 121]) {
+    await marcaDeHace(minutos, uid, 'vieja');
+    await assert.rejects(almacen.eliminarTodo(uid, 'vieja'), /ya se está eliminando/, `${minutos} min`);
+    assert.equal((await almacen.listar(uid)).length, 1);
+  }
+  await almacen.guardar(programa({notes:'tras dos horas'}), uid);
+  // A se suspende, B toma la marca y también se interrumpe: el lote viejo de A no entra.
+  await assert.rejects(almacen.eliminarTodo(uid, 'de-A'), /ya se está eliminando/);
+  assert.equal((await almacen.listar(uid))[0].notes, 'tras dos horas');
+  // Con 4 minutos, su dueña sí continúa.
+  await marcaDeHace(4, uid, 'vieja');
+  await almacen.eliminarTodo(uid, 'vieja');
+  assert.deepEqual(await almacen.listar(uid), []);
+  await almacen.reabrirCuenta(uid, 'vieja');
+  await almacen.guardar(programa(), uid);
+  await marcaDeHace(119, uid, 'vieja');
+  await rechaza(almacen.guardar(programa(), uid), 'antes de dos horas');
+  await almacen.cerrarCuenta(uid, 'nueva');
+  await almacen.eliminarTodo(uid, 'nueva');
+  assert.deepEqual(await almacen.listar(uid), []);
+  await almacen.reabrirCuenta(uid, 'nueva');
+});
+
 /** Analiza como Ana con una API falsa que responde `estados` en orden. Da los tokens que se enviaron. */
 async function analizarCon(estados, {invitado = false, renovable = true} = {}) {
   const auth = await vite.ssrLoadModule('/src/auth.js'), api = await vite.ssrLoadModule('/src/api.js');

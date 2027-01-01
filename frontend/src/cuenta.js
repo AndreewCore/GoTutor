@@ -8,10 +8,12 @@ import {fijarUsuario, usuarioActual} from './auth.js';
 import {renderBar} from './barra.js';
 import {persistDraft, st} from './estado.js';
 import {closeModal, openModal, toast} from './interfaz.js';
-import {cerrarSesionGoogle, conectar, firebaseConfigurado, iniciarSesionGoogle, observarSesion} from './nube/firebase.js';
+import {
+  cerrarSesionGoogle, conectar, confirmarIdentidad, datosDeCuenta, eliminarUsuario, firebaseConfigurado, iniciarSesionGoogle, observarSesion
+} from './nube/firebase.js';
 import {esCancelacion, mensajeNube} from './nube/errores.js';
 import {route} from './router.js';
-import {plural} from './util.js';
+import {descargar, esc, nuevoId, plural} from './util.js';
 
 // Recuerda que aquí hubo una sesión, para no descargar Firebase a quien nunca la inició.
 const SESION_KEY = 'gotutor.sesion';
@@ -143,4 +145,81 @@ export async function recargar() {
   await G.sincronizado();
   await G.cargar();
   route();
+}
+
+/** Descarga un JSON con los datos de la cuenta y todos sus programas, leídos de la nube. */
+export async function descargarDatos() {
+  const {uid} = usuarioActual();
+  try {
+    const completo = await G.sincronizado();
+    const [cuenta, programas] = await Promise.all([datosDeCuenta(), almacenFirestore.listar(uid)]);
+    // La sesión pudo cambiar durante la lectura, y la descarga quedaría a la vista de otra persona.
+    if (usuarioActual().uid !== uid) { toast('La sesión cambió: no se descargó nada'); return; }
+    const fecha = new Date().toISOString();
+    descargar(`gotutor-datos-${fecha.slice(0, 10)}.json`, JSON.stringify({exportado:fecha, cuenta, programas}, null, 2), 'application/json');
+    if (!completo) toast('La descarga no incluye los cambios que aún no se guardan en tu cuenta');
+  } catch (err) {
+    toast(mensajeNube(err));
+  }
+}
+
+/** Explica qué se borra y pide confirmación para eliminar la cuenta. */
+export function ofrecerEliminar() {
+  const {uid} = usuarioActual();
+  openModal({
+    title:'Eliminar tu cuenta',
+    body:`<p>Se borrarán de la nube todos tus programas, con sus notas, y tu cuenta de GoTutor. No se puede deshacer. Tu cuenta de Google no cambia.</p>
+      <p>Google te pedirá confirmar que eres tú. El borrador de Análisis libre se queda en este navegador.</p>`,
+    actions:[
+      {label:'Cancelar', cls:'ghost', run:closeModal},
+      {label:'Descargar mis datos', run:descargarDatos},
+      {label:'Eliminar cuenta', cls:'danger', submit:true, run:() => { closeModal(); eliminarCuenta(uid); }}
+    ]
+  });
+}
+
+/** Elimina los programas y después la cuenta `uid`: al revés, ya no habría permiso para borrarlos. */
+async function eliminarCuenta(uid) {
+  if (uid !== usuarioActual().uid) return;
+  const operacion = nuevoId();
+  let empezo = false;
+  try {
+    const usuario = await confirmarIdentidad();
+    toast('Eliminando tu cuenta…');
+    try {
+      await almacenFirestore.cerrarCuenta(uid, operacion);
+      empezo = true;
+      await almacenFirestore.eliminarTodo(uid, operacion);
+      await eliminarUsuario(usuario);
+    } catch (err) {
+      await almacenFirestore.reabrirCuenta(uid, operacion).catch(console.error);
+      throw err;
+    }
+  } catch (err) {
+    if (esCancelacion(err)) return;
+    await recargar();
+    if (empezo) avisarIncompleta(uid, err);
+    else toast(mensajeNube(err), 'Sesión');
+    return;
+  }
+  await cambiarSesion(null);
+  const d = st.draft;
+  if (d.savedUid === uid) {
+    Object.assign(d, {savedId:null, savedUid:null, savedFiles:null, dirty:true});
+    persistDraft();
+  }
+  route();
+  toast('Tu cuenta se eliminó');
+}
+
+/** La eliminación se cortó a la mitad: dice qué pudo perderse y deja reintentar. */
+function avisarIncompleta(uid, err) {
+  openModal({
+    title:'Tu cuenta no se eliminó del todo',
+    body:`<p>${esc(mensajeNube(err))}</p><p>Algunos de tus programas, o todos, ya pudieron borrarse. En Guardados están los que quedan. Reintenta para terminar.</p>`,
+    actions:[
+      {label:'Dejarlo así', cls:'ghost', run:closeModal},
+      {label:'Reintentar', cls:'danger', submit:true, run:() => { closeModal(); eliminarCuenta(uid); }}
+    ]
+  });
 }

@@ -10,17 +10,22 @@ const GOOGLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4"
 function menuPerfil(u) {
   const n = G.todos().length;
   const who = `<div class="who"><span class="avatar">${esc(u.initials)}</span><div><b>${esc(u.name)}</b>${u.email ? `<small>${esc(u.email)}</small>` : ''}<small>${esc(u.course)}${u.group ? `, ${esc(u.group)}` : ''}</small></div></div>`;
+  const privacidad = '<a role="menuitem" href="#privacidad" data-act="privacidad">Aviso de privacidad</a>';
   if (u.invitado) {
     return `${who}
       <div class="stat"><b>${plural(n, 'programa guardado', 'programas guardados')}</b></div>
       <p class="note">Sin sesión, tus programas se guardan solo en este navegador.</p>
-      <button role="menuitem" class="gbtn" data-act="login">${GOOGLE}Iniciar sesión con Google</button>`;
+      <button role="menuitem" class="gbtn" data-act="login">${GOOGLE}Iniciar sesión con Google</button>
+      ${privacidad}`;
   }
   return `${who}
     <div class="stat"><b>${plural(n, 'programa guardado', 'programas guardados')}</b> en tu cuenta</div>
     <button role="menuitem" data-act="pasar">Pasar programas de este navegador</button>
     <button role="menuitem" data-act="ni">Mi progreso</button>
-    <button role="menuitem" data-act="ni">Ajustes</button>
+    <div class="sep"></div>
+    <button role="menuitem" data-act="descargar-datos">Descargar mis datos</button>
+    <button role="menuitem" data-act="eliminar-cuenta">Eliminar cuenta</button>
+    ${privacidad}
     <div class="sep"></div>
     <button role="menuitem" data-act="logout">Cerrar sesión</button>`;
 }

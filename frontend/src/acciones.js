@@ -2,7 +2,7 @@
 import * as G from './datos/guardados.js';
 import {elegirEnCodigo, elegirToken, previsualizar} from './arbol/vista.js';
 import {cerrarMenu, renderBar} from './barra.js';
-import {entrar, ofrecerPaso, precalentar, recargar, salir} from './cuenta.js';
+import {descargarDatos, entrar, ofrecerEliminar, ofrecerPaso, precalentar, recargar, salir} from './cuenta.js';
 import {buscarCaso} from './datos/catalogo.js';
 import {findExample} from './datos/ejemplos.js';
 import {buscarSeccion, programa} from './datos/especificacion.js';
@@ -231,6 +231,9 @@ document.addEventListener('click', ev => {
     case 'login': ui.menu = false; renderBar(); entrar(); break;
     case 'logout': ui.menu = false; renderBar(); salir(); break;
     case 'pasar': ui.menu = false; renderBar(); ofrecerPaso(); break;
+    case 'descargar-datos': ui.menu = false; renderBar(); descargarDatos(); break;
+    case 'eliminar-cuenta': ui.menu = false; renderBar(); ofrecerEliminar(); break;
+    case 'privacidad': ui.menu = false; renderBar(); break; // el enlace cambia la vista
     case 'recargar': recargar(); break;
     case 'analyze': ejecutarAnalisis(); break;
     case 'save': openSaveModal(); break;

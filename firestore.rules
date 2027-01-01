@@ -21,12 +21,38 @@ service cloud.firestore {
         && p.created is number && p.updated is number;
     }
 
+    // Mientras se elimina la cuenta no se aceptan programas: una sesión abierta en
+    // otro dispositivo sirve hasta una hora más y dejaría datos sin dueño. Pasadas
+    // dos horas la marca no cuenta, por si la eliminación se interrumpió.
+    function seElimina(uid) {
+      let marca = /databases/$(base)/documents/usuarios/$(uid)/estado/eliminacion;
+      return exists(marca) && request.time < get(marca).data.desde + duration.value(2, 'h');
+    }
+
+    match /usuarios/{uid}/estado/eliminacion {
+      // `por` identifica la operación: solo una a la vez. Con `nueva` toma la marca,
+      // si está libre o lleva cinco minutos sin renovarse. Sin `nueva` la renueva, y
+      // solo si todavía es suya: los borrados van con una renovación, así que una
+      // pestaña que despierta tarde no puede borrar nada.
+      allow get, delete: if esDueno(uid);
+      allow create, update: if esDueno(uid)
+        && request.resource.data.keys().hasOnly(['desde', 'por', 'nueva'])
+        && request.resource.data.desde == request.time
+        && request.resource.data.por is string && request.resource.data.por.size() <= 50
+        && (request.resource.data.nueva == true
+          ? resource == null || request.time > resource.data.desde + duration.value(5, 'm')
+          : request.resource.data.nueva == false && resource != null
+            && request.resource.data.por == resource.data.por
+            && request.time < resource.data.desde + duration.value(5, 'm'));
+    }
+
     match /usuarios/{uid}/guardados/{id} {
       allow read, delete: if esDueno(uid);
       // El id termina en enlaces de la página: solo letras, números y guiones.
       allow create, update: if esDueno(uid)
         && id.matches('^s-[a-z0-9-]{1,40}$')
-        && esPrograma(request.resource.data);
+        && esPrograma(request.resource.data)
+        && !seElimina(uid);
     }
   }
 }
