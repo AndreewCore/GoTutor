@@ -1,0 +1,157 @@
+/**
+ * Cuentas con el SDK real contra los emuladores de Firebase: `pnpm test:nube`.
+ * Cubre las reglas de firestore.rules, el almacén de la nube y el paso de programas.
+ */
+import assert from 'node:assert/strict';
+import {after, before, beforeEach, test} from 'node:test';
+import {fileURLToPath} from 'node:url';
+import {createServer} from 'vite';
+
+Object.assign(process.env, {
+  VITE_FIREBASE_API_KEY:'demo', VITE_FIREBASE_AUTH_DOMAIN:'demo-gotutor.firebaseapp.com',
+  VITE_FIREBASE_PROJECT_ID:'demo-gotutor', VITE_FIREBASE_APP_ID:'demo', VITE_FIREBASE_EMULADOR:'1'
+});
+
+// localStorage mínimo: el modo invitado guarda allí sus programas.
+const datos = new Map();
+Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{
+  getItem:k => datos.has(k) ? datos.get(k) : null, setItem:(k, v) => datos.set(k, String(v))
+}});
+
+let vite, nube, almacen, migracion, conexion, navegador, local, semilla, ana, beto;
+
+/** Entra como un usuario de Google inventado (el emulador acepta tokens sin firma) y da su uid. */
+async function entrar(sub) {
+  const {auth, A} = conexion;
+  const token = JSON.stringify({sub, email:`${sub}@example.com`, email_verified:true});
+  return (await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(token))).user.uid;
+}
+
+/** Programa válido, con los cambios dados. */
+const programa = (cambios = {}) => ({
+  id:'s-uno', name:'Uno', files:[{name:'main.go', code:'package main\n'}], notes:'', created:1, updated:2, ...cambios
+});
+
+/** Escribe un documento tal cual, sin pasar por el almacén. */
+const escribir = (ruta, doc) => conexion.F.setDoc(conexion.F.doc(conexion.db, ruta), doc);
+
+/** Los datos del programa como documento: sin id. */
+const documento = cambios => { const {id, ...d} = programa(cambios); return d; };
+
+/** Comprueba que las reglas lo rechazan, y no que falló por otra causa. */
+const rechaza = (promesa, caso) => assert.rejects(promesa, {code:'permission-denied'}, caso);
+
+before(async () => {
+  vite = await createServer({
+    root:fileURLToPath(new URL('../..', import.meta.url)), appType:'custom', logLevel:'error',
+    server:{middlewareMode:true, ws:false}, optimizeDeps:{noDiscovery:true},
+    // La versión de Firebase para Node no incluye la ventana de Google: se carga la del navegador.
+    ssr:{noExternal:[/firebase/], resolve:{conditions:['browser', 'module', 'import', 'default']}}
+  });
+  nube = await vite.ssrLoadModule('/src/nube/firebase.js');
+  almacen = await vite.ssrLoadModule('/src/datos/almacen-firestore.js');
+  migracion = await vite.ssrLoadModule('/src/datos/migracion.js');
+  navegador = await vite.ssrLoadModule('/src/datos/almacen-local.js');
+  local = await vite.ssrLoadModule('/src/datos/local.js');
+  ({semilla} = await vite.ssrLoadModule('/src/datos/semilla.js'));
+  conexion = await nube.conectar();
+  // Cada rechazo esperado volcaría la petición entera en la salida.
+  conexion.F.setLogLevel('silent');
+  ana = await entrar('ana');
+  beto = await entrar('beto');
+});
+
+after(() => vite.close());
+
+beforeEach(async () => {
+  local.set('gotutor.saved', semilla());
+  for (const [sub, uid] of [['beto', beto], ['ana', ana]]) {
+    await entrar(sub);
+    for (const p of await almacen.listar(uid)) await almacen.eliminar(p.id, uid);
+  }
+});
+
+test('cada cuenta guarda, reemplaza, lista y elimina sus programas', async () => {
+  await almacen.guardar(programa(), ana);
+  await almacen.guardar(programa({name:'Otro nombre', notes:'nota'}), ana);
+  await almacen.guardar(programa({id:'s-dos'}), ana);
+  assert.deepEqual((await almacen.listar(ana)).find(p => p.id === 's-uno'), programa({name:'Otro nombre', notes:'nota'}));
+  await almacen.eliminar('s-uno', ana);
+  assert.deepEqual((await almacen.listar(ana)).map(p => p.id), ['s-dos']);
+});
+
+test('una cuenta no puede leer ni escribir datos de otra', async () => {
+  await almacen.guardar(programa(), ana);
+  await entrar('beto');
+  await rechaza(almacen.listar(ana), 'listar');
+  await rechaza(conexion.F.getDoc(conexion.F.doc(conexion.db, `usuarios/${ana}/guardados/s-uno`)), 'leer uno');
+  await rechaza(almacen.guardar(programa({name:'robado'}), ana), 'reemplazar');
+  await rechaza(almacen.guardar(programa({id:'s-nuevo'}), ana), 'crear');
+  await rechaza(almacen.eliminar('s-uno', ana), 'eliminar');
+  await rechaza(conexion.F.getDocs(conexion.F.collectionGroup(conexion.db, 'guardados')), 'buscar en todas las cuentas');
+  await entrar('ana');
+  assert.deepEqual(await almacen.listar(ana), [programa()]);
+});
+
+test('sin sesión no hay acceso a ninguna cuenta', async () => {
+  await almacen.guardar(programa(), ana);
+  await nube.cerrarSesionGoogle();
+  await rechaza(almacen.listar(ana), 'listar');
+  await rechaza(almacen.guardar(programa(), ana), 'guardar');
+  await rechaza(almacen.eliminar('s-uno', ana), 'eliminar');
+});
+
+test('fuera de los guardados no se puede escribir, ni siquiera en la cuenta propia', async () => {
+  for (const ruta of [`usuarios/${ana}`, `usuarios/${ana}/progreso/s-uno`, `usuarios/${ana}/guardados/s-uno/x/y`, 'otros/s-uno']) {
+    await rechaza(escribir(ruta, documento()), ruta);
+  }
+});
+
+test('las reglas comprueban los campos del programa en sus valores límite', async () => {
+  const ruta = `usuarios/${ana}/guardados/s-uno`;
+  const archivos = n => Array.from({length:n}, (_, i) => ({name:`${i}.go`, code:''}));
+  for (const cambios of [{name:'a'}, {name:'a'.repeat(80)}, {files:archivos(1)}, {files:archivos(50)}, {notes:'a'.repeat(100000)}]) {
+    await escribir(ruta, documento(cambios));
+  }
+  for (const cambios of [
+    {name:''}, {name:'a'.repeat(81)}, {name:1}, {files:[]}, {files:archivos(51)}, {files:'x'}, {files:[{name:'main.go'}]},
+    {files:['x']}, {notes:'a'.repeat(100001)}, {notes:null}, {created:'hoy'}, {updated:null}, {aprobado:true}
+  ]) {
+    await rechaza(escribir(ruta, documento(cambios)), JSON.stringify(cambios).slice(0, 60));
+  }
+  const {notes, ...incompleto} = documento();
+  await rechaza(escribir(ruta, incompleto), 'sin notas');
+});
+
+test('el id solo admite letras minúsculas, números y guiones', async () => {
+  const id = n => 's-' + 'a'.repeat(n);
+  for (const bueno of [id(1), id(40), 's-m1abc-0']) await almacen.guardar(programa({id:bueno}), ana);
+  for (const malo of [id(0), id(41), 'x-uno', 's-A', 's-"><b>']) await rechaza(almacen.guardar(programa({id:malo}), ana), malo);
+});
+
+test('las muestras sin cambios no se ofrecen; las editadas y los programas propios sí', async () => {
+  assert.deepEqual(await migracion.porPasar(), []);
+  const [muestra] = await navegador.listar();
+  await navegador.guardar({...muestra, notes:'mi nota'});
+  await navegador.guardar(programa());
+  assert.deepEqual((await migracion.porPasar()).map(p => p.id), [muestra.id, 's-uno']);
+});
+
+test('pasar programas no pisa los de la cuenta y los quita del navegador', async () => {
+  await almacen.guardar(programa({name:'De la nube'}), ana);
+  await navegador.guardar(programa({name:'Del navegador'}));
+  await navegador.guardar(programa({id:'viejo', name:'x'.repeat(90)}));
+  assert.deepEqual(await migracion.pasar(ana), {pasados:2, fallidos:0, error:null});
+  const nombres = (await almacen.listar(ana)).map(p => p.name).sort();
+  assert.deepEqual(nombres, ['De la nube', 'Del navegador', 'x'.repeat(80)]);
+  assert.deepEqual(await migracion.porPasar(), []);
+});
+
+test('un programa que la nube rechaza se queda en el navegador', async () => {
+  await navegador.guardar(programa({id:'s-grande', files:[{name:'main.go', code:'a'.repeat(1_100_000)}]}));
+  await navegador.guardar(programa());
+  const r = await migracion.pasar(ana);
+  assert.deepEqual([r.pasados, r.fallidos], [1, 1]);
+  assert.deepEqual((await migracion.porPasar()).map(p => p.id), ['s-grande']);
+  assert.deepEqual((await almacen.listar(ana)).map(p => p.id), ['s-uno']);
+});

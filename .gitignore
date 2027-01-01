@@ -18,3 +18,7 @@ CLAUDE.md
 
 # Vite (caché de dependencias)
 frontend/.vite/
+
+# Emuladores de Firebase
+*-debug.log
+.firebase/

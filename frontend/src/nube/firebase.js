@@ -1,14 +1,9 @@
 /**
  * Conexión con Firebase (Auth con Google + Firestore).
  *
- * ESQUELETO: lee la config de .env.local pero todavía no inicializa nada.
- * Para conectarlo:
- *   1. pnpm add firebase
- *   2. Crear el proyecto en la consola de Firebase, activar Authentication →
- *      Google y Cloud Firestore (plan Spark, gratis).
- *   3. Copiar .env.example a .env.local y completar las variables.
- *   4. Implementar las funciones de abajo con initializeApp, getAuth,
- *      GoogleAuthProvider, signInWithPopup, signOut y onAuthStateChanged.
+ * El SDK se descarga solo cuando hace falta: quien usa el modo invitado no lo
+ * carga ni se conecta a Firebase. Con VITE_FIREBASE_EMULADOR=1, y solo en
+ * desarrollo, se usan los emuladores locales de firebase.json.
  */
 
 const config = {
@@ -18,24 +13,66 @@ const config = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID
 };
 
+let conexion = null;
+
 /** Indica si hay credenciales en el entorno (si no, se usa el modo invitado). */
 export const firebaseConfigurado = () => Object.values(config).every(Boolean);
 
-/** Abre el popup de Google y devuelve el usuario de Firebase. */
+/** Descarga el SDK y abre la app de Firebase. */
+async function abrir() {
+  const [{initializeApp}, A, F] = await Promise.all([
+    import('firebase/app'), import('firebase/auth'), import('firebase/firestore/lite')
+  ]);
+  const app = initializeApp(config);
+  const auth = A.initializeAuth(app, {
+    persistence:[A.indexedDBLocalPersistence, A.browserLocalPersistence],
+    // Aquí y no en signInWithPopup: Safari bloquea la ventana si esto se carga después del clic.
+    popupRedirectResolver:A.browserPopupRedirectResolver
+  });
+  auth.languageCode = 'es';
+  const db = F.getFirestore(app);
+  if (import.meta.env.DEV && import.meta.env.VITE_FIREBASE_EMULADOR === '1') {
+    A.connectAuthEmulator(auth, 'http://127.0.0.1:9099', {disableWarnings:true});
+    F.connectFirestoreEmulator(db, '127.0.0.1', 8080);
+  }
+  return {auth, db, A, F};
+}
+
+/**
+ * Devuelve {auth, db, A, F}: las dos conexiones y los módulos del SDK (A de
+ * Auth, F de Firestore). La primera llamada los descarga; si falla, se puede reintentar.
+ */
+export function conectar() {
+  if (!firebaseConfigurado()) return Promise.reject(new Error('Falta configurar Firebase en .env.local'));
+  conexion ??= abrir().catch(err => {
+    console.error(err);
+    conexion = null;
+    throw new Error('No se pudo cargar el inicio de sesión. Revisa tu conexión y recarga la página.');
+  });
+  return conexion;
+}
+
+/** Abre la ventana de Google y devuelve el usuario de Firebase. */
 export async function iniciarSesionGoogle() {
-  throw new Error('Inicio de sesión con Google aún no implementado (nube/firebase.js)');
+  const {auth, A} = await conectar();
+  const proveedor = new A.GoogleAuthProvider();
+  // En un equipo compartido no se debe entrar directo con la última cuenta usada.
+  proveedor.setCustomParameters({prompt:'select_account'});
+  return (await A.signInWithPopup(auth, proveedor)).user;
 }
 
 /** Cierra la sesión de Firebase. */
 export async function cerrarSesionGoogle() {
-  throw new Error('Cierre de sesión aún no implementado (nube/firebase.js)');
+  const {auth, A} = await conectar();
+  await A.signOut(auth);
 }
 
 /**
- * Llama a `cb(usuario | null)` cada vez que cambia la sesión.
- * Devuelve una función para dejar de escuchar.
+ * Llama a `cb(usuario | null)` con la sesión recuperada y cada vez que cambia,
+ * también desde otra pestaña. Termina cuando ya se sabe si había una sesión.
  */
-export function observarSesion(cb) {
-  cb(null);
-  return () => {};
+export async function observarSesion(cb) {
+  const {auth, A} = await conectar();
+  A.onAuthStateChanged(auth, cb);
+  await auth.authStateReady();
 }

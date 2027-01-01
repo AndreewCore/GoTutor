@@ -23,10 +23,13 @@ export function viewGuardados() {
       <div class="acts"><a class="btn primary sm" href="#guardado/${s.id}">Abrir</a></div>
     </article>`;
   }).join('');
+  const fallo = G.errorDeCarga();
+  const vacio = fallo
+    ? `<div class="card blank"><h2>No se pudieron cargar tus programas</h2><p>${esc(fallo)}</p><button class="btn primary sm" data-act="recargar">Reintentar</button></div>`
+    : `<div class="card blank"><h2>Aún no tienes programas guardados</h2><p>Escribe tu código en Análisis libre y pulsa Guardar.</p><a class="btn primary sm" href="#libre">Ir a Análisis libre</a></div>`;
   const donde = usuarioActual().invitado ? 'en este navegador' : 'en tu cuenta';
   return `<div class="page">
     <div class="intro"><div><h1>Guardados</h1><p>Tus programas guardados ${donde} desde Análisis libre. Ábrelos para verlos fase por fase y tomar notas.</p></div></div>
-    ${list.length ? `<div class="saved-list">${rows}</div>`
-      : `<div class="card blank"><h2>Aún no tienes programas guardados</h2><p>Escribe tu código en Análisis libre y pulsa Guardar.</p><a class="btn primary sm" href="#libre">Ir a Análisis libre</a></div>`}
+    ${list.length ? `<div class="saved-list">${rows}</div>` : vacio}
   </div>`;
 }

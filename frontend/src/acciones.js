@@ -1,10 +1,8 @@
 /** Manejadores globales: clics, formularios, teclado, subida de archivos y resaltado al pasar el cursor. */
 import * as G from './datos/guardados.js';
-import * as almacenFirestore from './datos/almacen-firestore.js';
-import * as almacenLocal from './datos/almacen-local.js';
 import {elegirEnCodigo, elegirToken, previsualizar} from './arbol/vista.js';
-import {cerrarSesion, iniciarSesion} from './auth.js';
 import {cerrarMenu, renderBar} from './barra.js';
+import {entrar, ofrecerPaso, precalentar, recargar, salir} from './cuenta.js';
 import {buscarCaso} from './datos/catalogo.js';
 import {findExample} from './datos/ejemplos.js';
 import {buscarSeccion, programa} from './datos/especificacion.js';
@@ -59,15 +57,18 @@ function openSaveModal(after) {
   const doSave = asCopy => {
     const name = ($('#save-name').value.trim() || def).slice(0, 80);
     const now = Date.now();
+    let guardado;
     if (existing && !asCopy) {
-      G.actualizar(existing.id, {name, files:cloneFiles(d.files), updated:now});
+      guardado = G.actualizar(existing.id, {name, files:cloneFiles(d.files), updated:now});
     } else {
       const s = {id:'s-' + now.toString(36), name, files:cloneFiles(d.files), notes:'', created:now, updated:now};
-      G.crear(s);
+      guardado = G.crear(s);
       d.savedId = s.id;
     }
     d.dirty = false;
     persistDraft();
+    // Si la nube lo rechaza, el borrador vuelve a contar como cambios sin guardar.
+    guardado.then(ok => { if (!ok && st.draft === d) { d.dirty = true; persistDraft(); } });
     closeModal();
     renderBar();
     toast(`Guardado: ${name}`);
@@ -188,31 +189,6 @@ function confirmDelete(id) {
   });
 }
 
-/* ---------- Sesión ---------- */
-
-/** Inicia sesión con Google y pasa a los guardados de la nube. */
-async function login() {
-  try {
-    const u = await iniciarSesion();
-    await G.usarAlmacen(almacenFirestore, u.uid);
-    toast(`Hola, ${u.name}`);
-  } catch (err) {
-    toast(err.message, 'Pendiente');
-  }
-  route();
-}
-
-/** Cierra la sesión y vuelve a los guardados locales. */
-async function logout() {
-  try {
-    await cerrarSesion();
-    await G.usarAlmacen(almacenLocal);
-  } catch (err) {
-    toast(err.message, 'Pendiente');
-  }
-  route();
-}
-
 /* ---------- Listeners ---------- */
 
 document.addEventListener('click', ev => {
@@ -234,10 +210,12 @@ document.addEventListener('click', ev => {
   const a = t.closest('[data-act]');
   if (!a) return;
   switch (a.dataset.act) {
-    case 'menu': ui.menu = !ui.menu; renderBar(); break;
+    case 'menu': ui.menu = !ui.menu; renderBar(); if (ui.menu) precalentar(); break;
     case 'ni': ui.menu = false; renderBar(); notImplToast(); break;
-    case 'login': ui.menu = false; renderBar(); login(); break;
-    case 'logout': ui.menu = false; renderBar(); logout(); break;
+    case 'login': ui.menu = false; renderBar(); entrar(); break;
+    case 'logout': ui.menu = false; renderBar(); salir(); break;
+    case 'pasar': ui.menu = false; renderBar(); ofrecerPaso(); break;
+    case 'recargar': recargar(); break;
     case 'analyze': ejecutarAnalisis(); break;
     case 'save': openSaveModal(); break;
     case 'tutor': alternarTutor(); break;

@@ -188,6 +188,28 @@ class PruebasApi(unittest.TestCase):
         self.assertNotIn("unsafe", CABECERAS["Content-Security-Policy"])
         self.assertEqual(self.cliente.get("/api/salud").headers["Cache-Control"], "no-store")
 
+    def test_cabeceras_para_firebase(self):
+        """Con proyecto se agrega solo lo que usa el inicio de sesión; sin él, nada."""
+        sin, con = (modulo_app.cabeceras(p) for p in ("", "gotutor-prueba"))
+        for origen in ("https://apis.google.com", "https://identitytoolkit.googleapis.com",
+                       "https://securetoken.googleapis.com", "https://firestore.googleapis.com",
+                       "frame-src https://gotutor-prueba.firebaseapp.com;"):
+            with self.subTest(origen=origen):
+                self.assertIn(origen, con["Content-Security-Policy"])
+                self.assertNotIn(origen, sin["Content-Security-Policy"])
+        self.assertNotIn("unsafe", con["Content-Security-Policy"])
+        self.assertEqual(sin["Cross-Origin-Opener-Policy"], "same-origin")
+        self.assertEqual(con["Cross-Origin-Opener-Policy"], "same-origin-allow-popups")
+
+    def test_id_de_proyecto(self):
+        """El id entra en la CSP: no puede traer otra directiva. Valores límite: 6 y 30 caracteres."""
+        for bueno in ("", "a" * 6, "a" * 30, "demo-gotutor"):
+            with self.subTest(valor=bueno):
+                self.assertEqual(modulo_app.proyecto_de_firebase(bueno), bueno)
+        for malo in ("a" * 5, "a" * 31, "gotutor; script-src *", "Gotutor", "gotutor-", "1gotutor", "gotutor\n"):
+            with self.subTest(valor=malo), self.assertRaises(ValueError):
+                modulo_app.proyecto_de_firebase(malo)
+
     def test_sin_depuracion(self):
         """La consola de depuración permitiría ejecutar Python en el servidor."""
         self.assertFalse(app.debug)

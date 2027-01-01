@@ -1,33 +1,29 @@
 /**
  * Almacén de programas en Cloud Firestore, uno por usuario de Google.
+ * Misma interfaz que almacen-local.js.
  *
- * ESQUELETO: aún no está conectado. Misma interfaz que almacen-local.js.
- *
- * Estructura prevista:
- *   usuarios/{uid}/guardados/{id} = {name, files:[{name, code}], notes, created, updated}
- *
- * Reglas de seguridad previstas (Firestore → Reglas):
- *   match /usuarios/{uid}/guardados/{id} {
- *     allow read, write: if request.auth != null && request.auth.uid == uid;
- *   }
- *
- * Para implementarlo: `pnpm add firebase`, y usar getFirestore(app()) de
- * ../nube/firebase.js con collection/getDocs/setDoc/deleteDoc.
+ * Estructura: usuarios/{uid}/guardados/{id} = {name, files:[{name, code}], notes, created, updated}
+ * Quién puede leer y escribir, y qué campos se aceptan, está en /firestore.rules.
  */
-
-const NO_IMPL = 'Firestore aún no está conectado (almacen-firestore.js)';
+import {conectar} from '../nube/firebase.js';
 
 /** Devuelve los programas del usuario `uid`. */
 export async function listar(uid) {
-  throw new Error(NO_IMPL);
+  const {db, F} = await conectar();
+  const docs = await F.getDocs(F.collection(db, 'usuarios', uid, 'guardados'));
+  return docs.docs.map(d => ({...d.data(), id:d.id}));
 }
 
 /** Crea o reemplaza un programa del usuario `uid`. */
-export async function guardar(prog, uid) {
-  throw new Error(NO_IMPL);
+export async function guardar({id, name, files, notes, created, updated}, uid) {
+  const {db, F} = await conectar();
+  await F.setDoc(F.doc(db, 'usuarios', uid, 'guardados', id), {
+    name, files:files.map(f => ({name:f.name, code:f.code})), notes:notes || '', created, updated
+  });
 }
 
 /** Elimina un programa del usuario `uid`. */
 export async function eliminar(id, uid) {
-  throw new Error(NO_IMPL);
+  const {db, F} = await conectar();
+  await F.deleteDoc(F.doc(db, 'usuarios', uid, 'guardados', id));
 }

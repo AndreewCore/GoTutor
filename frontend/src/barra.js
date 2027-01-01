@@ -18,6 +18,7 @@ function menuPerfil(u) {
   }
   return `${who}
     <div class="stat"><b>${plural(n, 'programa guardado', 'programas guardados')}</b> en tu cuenta</div>
+    <button role="menuitem" data-act="pasar">Pasar programas de este navegador</button>
     <button role="menuitem" data-act="ni">Mi progreso</button>
     <button role="menuitem" data-act="ni">Ajustes</button>
     <div class="sep"></div>

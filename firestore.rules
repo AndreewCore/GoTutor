@@ -1,0 +1,32 @@
+rules_version = '2';
+
+// Todo lo que no aparece aquí queda prohibido.
+service cloud.firestore {
+  match /databases/{base}/documents {
+    // Solo el dueño de la cuenta.
+    function esDueno(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    // Los mismos campos que escribe frontend/src/datos/almacen-firestore.js.
+    // Las reglas no recorren listas: del resto de archivos solo se limita la
+    // cantidad, y Firestore ya corta los documentos de más de 1 MiB.
+    function esPrograma(p) {
+      return p.keys().hasOnly(['name', 'files', 'notes', 'created', 'updated'])
+        && p.keys().hasAll(['name', 'files', 'notes', 'created', 'updated'])
+        && p.name is string && p.name.size() > 0 && p.name.size() <= 80
+        && p.files is list && p.files.size() > 0 && p.files.size() <= 50
+        && p.files[0].name is string && p.files[0].code is string
+        && p.notes is string && p.notes.size() <= 100000
+        && p.created is number && p.updated is number;
+    }
+
+    match /usuarios/{uid}/guardados/{id} {
+      allow read, delete: if esDueno(uid);
+      // El id termina en enlaces de la página: solo letras, números y guiones.
+      allow create, update: if esDueno(uid)
+        && id.matches('^s-[a-z0-9-]{1,40}$')
+        && esPrograma(request.resource.data);
+    }
+  }
+}

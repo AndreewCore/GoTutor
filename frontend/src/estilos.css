@@ -58,7 +58,7 @@ h1,h2,h3,h4{margin:0}
 .pmenu .who{display:flex;gap:12px;align-items:center;padding:10px 10px 12px;border-bottom:1px dashed var(--line);margin-bottom:6px}
 .pmenu .who .avatar{width:44px;height:44px;font-size:16px}
 .pmenu .who b{display:block}
-.pmenu .who small{display:block;color:var(--muted);font-size:12.5px;line-height:1.35}
+.pmenu .who small{display:block;overflow-wrap:anywhere;color:var(--muted);font-size:12.5px;line-height:1.35}
 .pmenu .stat{padding:6px 10px 8px;font-size:13px;color:var(--muted)}
 .pmenu .stat b{color:var(--ink)}
 .pmenu button{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:0;background:none;cursor:pointer}
