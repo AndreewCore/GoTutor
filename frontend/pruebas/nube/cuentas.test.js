@@ -186,6 +186,18 @@ test('un programa editado en otra pestaña durante el paso no se borra del naveg
   assert.deepEqual([r.pasados, r.fallidos, quedan.map(p => p.notes)], [0, 1, ['edición tardía']]);
 });
 
+test('reintentar el paso no pisa lo que cambió en la nube desde el primer intento', async () => {
+  await navegador.guardar(programa());
+  const {idNube} = navegador.conIdNube('s-uno');
+  await almacen.crear(programa({id:idNube}), ana);
+  // Mismo contenido: el intento anterior ya lo había creado.
+  assert.equal(await almacen.crear(programa({id:idNube}), ana), true);
+  await almacen.actualizar(idNube, {notes:'editado en la nube'}, programa(), ana);
+  const r = await migracion.pasar(ana);
+  assert.deepEqual([r.pasados, r.fallidos], [1, 0]);
+  assert.deepEqual((await almacen.listar(ana)).map(p => p.notes).sort(), ['', 'editado en la nube']);
+});
+
 test('pasar dos veces a la vez, o reintentar, no crea duplicados', async () => {
   await navegador.guardar(programa());
   await navegador.guardar(programa({id:'s-dos', name:'Dos'}));

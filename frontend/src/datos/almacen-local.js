@@ -37,13 +37,12 @@ export async function guardar(prog) {
 
 /**
  * Devuelve el programa `id` con su `idNube`: el que tendrá en la cuenta al pasarlo.
- * La primera vez lo elige y lo anota. No es async a propósito: entre leer y
- * escribir no puede colarse otra llamada, y dos pasos a la vez usan el mismo.
+ * La primera vez, o con `otro`, lo elige y lo anota: un reintento usa el mismo.
  */
-export function conIdNube(id) {
+export function conIdNube(id, otro = false) {
   const lista = leer();
   const prog = lista.find(s => s.id === id);
-  if (prog && !prog.idNube) {
+  if (prog && (otro || !prog.idNube)) {
     prog.idNube = nuevoId();
     local.set(KEY, lista);
   }

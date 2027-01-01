@@ -5,7 +5,7 @@
  * Estructura: usuarios/{uid}/guardados/{id} = {name, files:[{name, code}], notes, created, updated}
  * Quién puede leer y escribir, y qué campos se aceptan, está en /firestore.rules.
  */
-import {comprobar} from './conflicto.js';
+import {comprobar, diferencias} from './conflicto.js';
 import {conectar} from '../nube/firebase.js';
 
 /** Escrituras que Firestore acepta en un lote. */
@@ -18,11 +18,29 @@ export async function listar(uid) {
   return docs.docs.map(d => ({...d.data(), id:d.id}));
 }
 
+/** Solo los campos que aceptan las reglas; los programas locales pueden traer otros. */
+const aDocumento = ({name, files, notes, created, updated}) => ({
+  name, files:files.map(f => ({name:f.name, code:f.code})), notes:notes || '', created, updated
+});
+
 /** Crea o reemplaza un programa del usuario `uid`. */
-export async function guardar({id, name, files, notes, created, updated}, uid) {
+export async function guardar(prog, uid) {
   const {db, F} = await conectar();
-  await F.setDoc(F.doc(db, 'usuarios', uid, 'guardados', id), {
-    name, files:files.map(f => ({name:f.name, code:f.code})), notes:notes || '', created, updated
+  await F.setDoc(F.doc(db, 'usuarios', uid, 'guardados', prog.id), aDocumento(prog));
+}
+
+/**
+ * Crea un programa sin reemplazar nunca otro. Da false si el id ya lo usa uno con
+ * distinto contenido; si es el mismo, un intento anterior ya lo había creado.
+ */
+export async function crear(prog, uid) {
+  const {db, F} = await conectar();
+  const ref = F.doc(db, 'usuarios', uid, 'guardados', prog.id), nuevo = aDocumento(prog);
+  return F.runTransaction(db, async t => {
+    const actual = (await t.get(ref)).data();
+    if (actual) return !Object.keys(diferencias(nuevo, actual)).length;
+    t.set(ref, nuevo);
+    return true;
   });
 }
 
