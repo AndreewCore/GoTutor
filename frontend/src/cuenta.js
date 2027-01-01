@@ -189,7 +189,7 @@ async function eliminarCuenta(uid) {
     try {
       await almacenFirestore.cerrarCuenta(uid, operacion);
       empezo = true;
-      await almacenFirestore.eliminarTodo(uid);
+      await almacenFirestore.eliminarTodo(uid, operacion);
       await eliminarUsuario(usuario);
     } catch (err) {
       await almacenFirestore.reabrirCuenta(uid, operacion).catch(console.error);

@@ -30,7 +30,7 @@ export const viewPrivacidad = () => `<div class="page"><article class="texto">
   </ul>
 
   <h2>Tus datos son tuyos</h2>
-  <p>Desde el menú de tu perfil puedes descargarlos en un archivo JSON o eliminar tu cuenta. Al eliminarla se borran tus programas y tu cuenta de GoTutor, y solo queda el identificador de la cuenta con la fecha, para rechazar lo que otro dispositivo intente guardar después; Google puede tardar un tiempo en quitarlos de sus copias de respaldo. Si no la eliminas, se conservan mientras GoTutor exista. Puedes corregir tu nombre y tu foto en tu cuenta de Google.</p>
+  <p>Desde el menú de tu perfil puedes descargarlos en un archivo JSON o eliminar tu cuenta. Al eliminarla se borran tus programas y tu cuenta de GoTutor, y solo queda una marca con el identificador de la cuenta, la fecha y un código al azar de esa operación, para rechazar lo que otro dispositivo intente guardar después; Google puede tardar un tiempo en quitarlos de sus copias de respaldo. Si no la eliminas, se conservan mientras GoTutor exista. Puedes corregir tu nombre y tu foto en tu cuenta de Google.</p>
 
   <h2>Preguntas</h2>
   <p>Escribe en <a href="https://github.com/AndreewCore/GoTutor/issues" target="_blank" rel="noopener">los issues de GoTutor en GitHub</a>. Son públicos: no incluyas datos personales.</p>

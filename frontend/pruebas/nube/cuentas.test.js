@@ -211,9 +211,9 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   await almacen.guardar(programa({name:'De Beto'}), beto);
   const uid = await entrar('carla');
   for (const id of ['s-uno', 's-dos', 's-tres']) await almacen.guardar(programa({id}), uid);
-  await rechaza(almacen.eliminarTodo(beto), 'los de otra cuenta');
-  await almacen.cerrarCuenta(uid, 'op-1');
-  await almacen.eliminarTodo(uid);
+  await assert.rejects(almacen.eliminarTodo(beto, 'op-0'));
+  await rechaza(escribir(`usuarios/${beto}/estado/eliminacion`, {desde:conexion.F.serverTimestamp(), por:'op-0'}), 'cerrar otra cuenta');
+  await almacen.eliminarTodo(uid, 'op-1');
   assert.deepEqual(await almacen.listar(uid), []);
   assert.equal((await nube.datosDeCuenta()).correo, 'carla@example.com');
   await rechaza(almacen.guardar(programa(), uid), 'guardar durante la eliminación');
@@ -225,7 +225,11 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   await almacen.guardar(programa(), uid);
   await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0), por:'x'}), 'una fecha inventada');
   await almacen.cerrarCuenta(uid, 'op-3');
-  await almacen.eliminarTodo(uid);
+  await almacen.cerrarCuenta(uid, 'op-3');
+  // Quien perdió la operación no sigue borrando.
+  await assert.rejects(almacen.eliminarTodo(uid, 'op-1'), /ya se está eliminando/);
+  assert.equal((await almacen.listar(uid)).length, 1);
+  await almacen.eliminarTodo(uid, 'op-3');
   const carla = conexion.auth.currentUser;
   // Otra pestaña entra con Beto antes de terminar: se elimina a Carla, no a él.
   await entrar('beto');

@@ -30,14 +30,15 @@ service cloud.firestore {
     }
 
     match /usuarios/{uid}/estado/eliminacion {
-      // `por` identifica la operación: solo una a la vez, salvo que lleve cinco
-      // minutos sin terminar, y cada una retira solo su propia marca.
+      // `por` identifica la operación: solo una a la vez. Ella misma renueva la
+      // fecha mientras avanza; otra la reemplaza si lleva cinco minutos sin hacerlo.
       allow get, delete: if esDueno(uid);
       allow create, update: if esDueno(uid)
         && request.resource.data.keys().hasOnly(['desde', 'por'])
         && request.resource.data.desde == request.time
         && request.resource.data.por is string && request.resource.data.por.size() <= 50
-        && (resource == null || request.time > resource.data.desde + duration.value(5, 'm'));
+        && (resource == null || request.resource.data.por == resource.data.por
+          || request.time > resource.data.desde + duration.value(5, 'm'));
     }
 
     match /usuarios/{uid}/guardados/{id} {
