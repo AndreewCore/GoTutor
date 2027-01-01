@@ -7,6 +7,7 @@ import {buscarCaso} from './datos/catalogo.js';
 import {findExample} from './datos/ejemplos.js';
 import {buscarSeccion, programa} from './datos/especificacion.js';
 import {activeFile, guardadoDelBorrador, isMulti, persistDraft, setDraft, starterFiles, st, ui} from './estado.js';
+import {mismosArchivos} from './datos/conflicto.js';
 import {closeModal, modalAction, notImplToast, openModal, toast} from './interfaz.js';
 import {route} from './router.js';
 import {fileSelHTML} from './componentes.js';
@@ -54,38 +55,40 @@ function openSaveModal(after) {
   const ex = findExample(d.exampleId);
   const n = d.files.length;
   const def = existing ? existing.name : ex && !isMulti() ? `${ex.name} (mi versión)` : `${isMulti() ? 'Proyecto' : activeFile().name}, ${fmtDate(Date.now())}`;
-  const doSave = asCopy => {
+  // El código guardado ya no es el que se abrió: otro dispositivo, u otra pestaña, lo cambió.
+  const ajeno = existing && d.savedFiles && !mismosArchivos(d.savedFiles, existing.files);
+  const doSave = async asCopy => {
     const name = ($('#save-name').value.trim() || def).slice(0, 80);
     const now = Date.now();
+    const files = cloneFiles(d.files);
     let guardado;
     if (existing && !asCopy) {
-      guardado = G.actualizar(existing.id, {name, files:cloneFiles(d.files), updated:now});
+      guardado = G.actualizar(existing.id, {name, files, updated:now});
     } else {
-      const s = {id:nuevoId(), name, files:cloneFiles(d.files), notes:'', created:now, updated:now};
+      const s = {id:nuevoId(), name, files, notes:'', created:now, updated:now};
       guardado = G.crear(s);
       d.savedId = s.id;
       d.savedUid = G.cuenta();
     }
-    const enviado = JSON.stringify(d.files);
-    d.dirty = false;
+    d.savedFiles = cloneFiles(files);
     persistDraft();
-    // Si la nube lo rechaza, el borrador vuelve a contar como cambios sin guardar.
-    guardado.then(ok => {
-      if (!ok && st.draft === d) { d.dirty = true; persistDraft(); }
-      if (!ok || !after) return;
-      // `after` reemplaza el borrador: lo que se escribió mientras se guardaba aún no está a salvo.
-      if (st.draft === d && JSON.stringify(d.files) === enviado) after();
-      else toast('El código cambió mientras se guardaba: no se reemplazó');
-    });
     closeModal();
     renderBar();
-    toast(after ? 'Guardando…' : `Guardado: ${name}`);
-    if (ui.view === 'libre') { refreshEditor(); $('#srcname').textContent = name; }
+    toast('Guardando…');
+    // Hasta que se confirme, el borrador sigue contando como cambios sin guardar.
+    if (!await guardado) return;
+    const igual = st.draft === d && mismosArchivos(d.files, files);
+    if (igual) { d.dirty = false; persistDraft(); }
+    toast(`Guardado: ${name}`);
+    // `after` reemplaza el borrador: lo que se escribió mientras se guardaba aún no está a salvo.
+    if (after) { if (igual) after(); else toast('El código cambió mientras se guardaba: no se reemplazó'); return; }
+    if (ui.view === 'libre' && st.draft === d) { refreshEditor(); $('#srcname').textContent = name; }
   };
   const what = n > 1 ? `los ${n} archivos del proyecto` : 'el código actual';
   openModal({
     title: existing ? 'Guardar cambios' : n > 1 ? `Guardar proyecto (${n} archivos)` : `Guardar ${activeFile().name}`,
     body:`<p>${existing ? `Se actualizará el programa guardado con ${what}.` : `Se guardará ${what}. Podrás abrirlo luego desde Guardados en formato Cuaderno.`}</p>
+      ${ajeno ? '<p class="warnp">El programa guardado cambió en otra pestaña o dispositivo desde que lo abriste. Si lo actualizas, ese código se reemplaza por el tuyo; guarda una copia para conservar ambos.</p>' : ''}
       <label for="save-name">Nombre</label><input id="save-name" value="${esc(def)}" maxlength="80">`,
     actions:[
       {label:'Cancelar', cls:'ghost', run:closeModal},
@@ -185,12 +188,14 @@ function confirmDelete(id) {
     body:`<p>Se eliminará «${esc(s.name)}» junto con sus notas. Esta acción no se puede deshacer.</p>`,
     actions:[
       {label:'Cancelar', cls:'ghost', run:closeModal},
-      {label:'Eliminar', cls:'danger', submit:true, run:() => {
+      {label:'Eliminar', cls:'danger', submit:true, run:async () => {
         const delBorrador = guardadoDelBorrador()?.id === id;
-        G.eliminar(id);
-        if (delBorrador) { st.draft.savedId = null; st.draft.dirty = true; persistDraft(); }
+        const d = st.draft;
         closeModal();
+        const eliminado = G.eliminar(id);
         location.hash = '#guardados';
+        if (!await eliminado) { recargar(); return; }
+        if (delBorrador) { d.savedId = null; d.dirty = true; persistDraft(); }
         toast('Eliminado');
       }}
     ]
@@ -230,7 +235,7 @@ document.addEventListener('click', ev => {
     case 'open-ex': { const ex = findExample(a.dataset.id); loadIntoLibre({files:[{name:'main.go', code:ex.code}], exampleId:ex.id}, {analizar:true}); break; }
     case 'open-doc': { const {caso, id, i} = a.dataset; loadIntoLibre({files:[{name:'main.go', code:caso ? buscarCaso(caso).codigo : programa(buscarSeccion(id).puntos[+i])}]}, {analizar:true}); break; }
     case 'open-blank': loadIntoLibre({files:starterFiles()}); break;
-    case 'open-saved': { const s = G.buscar(a.dataset.id); loadIntoLibre({files:cloneFiles(s.files), active:ui.nbFile, savedId:s.id, savedUid:G.cuenta()}); break; }
+    case 'open-saved': { const s = G.buscar(a.dataset.id); loadIntoLibre({files:cloneFiles(s.files), active:ui.nbFile, savedId:s.id, savedUid:G.cuenta(), savedFiles:cloneFiles(s.files)}); break; }
     case 'upload': $('#upfile').click(); break;
     case 'ed-menu': case 'nb-menu': {
       const scope = a.dataset.act.slice(0, 2);

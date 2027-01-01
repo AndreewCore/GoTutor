@@ -14,6 +14,23 @@ export async function porPasar() {
   return (await almacenLocal.listar()).filter(p => muestras.get(p.id) !== contenido(p));
 }
 
+/** Programa local con ese id, si sigue en el navegador. */
+const buscarLocal = async id => (await almacenLocal.listar()).find(p => p.id === id);
+
+/**
+ * Anota en el programa local el id que tendrá en la nube y lo devuelve. Un reintento,
+ * u otra pestaña a la vez, usa el mismo y no crea un duplicado. Es nuevo porque las
+ * muestras tienen el mismo id en todos los navegadores y se pisarían entre sí.
+ */
+async function reservar(id) {
+  const p = await buscarLocal(id);
+  if (p && !p.idNube) {
+    p.idNube = nuevoId();
+    await almacenLocal.guardar(p);
+  }
+  return p;
+}
+
 /**
  * Pasa los programas locales a la cuenta `uid`. Cada uno se borra del navegador
  * solo después de quedar en la nube. Devuelve {pasados, fallidos, error, ids}, con
@@ -22,16 +39,16 @@ export async function porPasar() {
 export async function pasar(uid) {
   const programas = await porPasar();
   const r = {pasados:0, fallidos:0, error:null, ids:new Map()};
-  for (const p of programas) {
-    // Las muestras tienen el mismo id en todos los navegadores: sin uno nuevo se pisarían entre sí.
-    const id = nuevoId();
+  for (const {id:local} of programas) {
     try {
-      await almacenFirestore.guardar({...p, id, name:p.name.slice(0, 80)}, uid);
+      const p = await reservar(local);
+      if (!p) continue; // otra pestaña ya lo pasó
+      await almacenFirestore.guardar({...p, id:p.idNube, name:p.name.slice(0, 80)}, uid);
       // Otra pestaña pudo editarlo durante la subida: esa versión todavía no está en la nube.
-      const actual = (await almacenLocal.listar()).find(x => x.id === p.id);
+      const actual = await buscarLocal(local);
       if (actual && contenido(actual) !== contenido(p)) throw errorDeConflicto();
-      await almacenLocal.eliminar(p.id);
-      r.ids.set(p.id, id);
+      await almacenLocal.eliminar(local);
+      r.ids.set(local, p.idNube);
       r.pasados++;
     } catch (err) {
       r.fallidos++;

@@ -93,11 +93,11 @@ function escribir(id, operacion) {
 export async function sincronizado(ms = 5000) {
   const s = sesion;
   await Promise.race([cola, new Promise(r => setTimeout(r, ms))]);
-  return !enCola && !s.sucios.size;
+  return s === sesion && !hayPendientes();
 }
 
-/** Indica si quedan cambios sin confirmar. */
-export const hayPendientes = () => enCola > 0;
+/** Indica si hay cambios que solo están en memoria, en camino o porque fallaron. */
+export const hayPendientes = () => enCola > 0 || sesion.sucios.size > 0;
 
 /** Indica si el último cambio del programa `id` no se pudo guardar. */
 export const falloAlGuardar = id => sesion.fallidos.has(id);

@@ -183,3 +183,11 @@ test('un programa editado en otra pestaña durante el paso no se borra del naveg
   const quedan = await migracion.porPasar();
   assert.deepEqual([r.pasados, r.fallidos, quedan.map(p => p.notes)], [0, 1, ['edición tardía']]);
 });
+
+test('pasar dos veces a la vez, o reintentar, no crea duplicados', async () => {
+  await navegador.guardar(programa());
+  await navegador.guardar(programa({id:'s-dos', name:'Dos'}));
+  await Promise.all([migracion.pasar(ana), migracion.pasar(ana)]);
+  assert.deepEqual((await almacen.listar(ana)).map(p => p.name).sort(), ['Dos', 'Uno']);
+  assert.deepEqual(await migracion.porPasar(), []);
+});

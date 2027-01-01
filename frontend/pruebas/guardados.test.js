@@ -51,9 +51,11 @@ test('un cambio que falla sigue marcado y se envía al reintentar', async () => 
   a.fallar = true;
   assert.equal(await G.actualizar('s-1', {notes:'n'}), false);
   assert.equal(G.falloAlGuardar('s-1'), true);
+  assert.equal(G.hayPendientes(), true);
   a.fallar = false;
   assert.equal(await G.actualizar('s-1', {notes:'n'}), true);
   assert.equal(G.falloAlGuardar('s-1'), false);
+  assert.equal(G.hayPendientes(), false);
   assert.equal(a.datos.get('s-1').notes, 'n');
 });
 
