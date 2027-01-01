@@ -213,6 +213,7 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   for (const id of ['s-uno', 's-dos', 's-tres']) await almacen.guardar(programa({id}), uid);
   await assert.rejects(almacen.eliminarTodo(beto, 'op-0'));
   await rechaza(escribir(`usuarios/${beto}/estado/eliminacion`, {desde:conexion.F.serverTimestamp(), por:'op-0'}), 'cerrar otra cuenta');
+  await almacen.cerrarCuenta(uid, 'op-1');
   await almacen.eliminarTodo(uid, 'op-1');
   assert.deepEqual(await almacen.listar(uid), []);
   assert.equal((await nube.datosDeCuenta()).correo, 'carla@example.com');
@@ -223,6 +224,9 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   await rechaza(almacen.guardar(programa(), uid), 'la marca sigue');
   await almacen.reabrirCuenta(uid, 'op-1');
   await almacen.guardar(programa(), uid);
+  // Una pestaña que despierta con la cuenta ya reabierta no borra lo nuevo.
+  await assert.rejects(almacen.eliminarTodo(uid, 'op-1'), /ya se está eliminando/);
+  assert.equal((await almacen.listar(uid)).length, 1);
   await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0), por:'x'}), 'una fecha inventada');
   await almacen.cerrarCuenta(uid, 'op-3');
   await almacen.cerrarCuenta(uid, 'op-3');

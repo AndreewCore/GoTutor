@@ -63,20 +63,20 @@ export async function eliminar(id, uid) {
 /** Marca que hace que las reglas rechacen programas nuevos mientras se elimina la cuenta. */
 const marca = (F, db, uid) => F.doc(db, 'usuarios', uid, 'estado', 'eliminacion');
 
+/** Espera una escritura de la marca; si se rechaza, la operación es de otro dispositivo. */
+const conMarca = escritura => escritura.catch(err => {
+  if (!['permission-denied', 'not-found'].includes(err.code)) throw err;
+  throw new Error('Tu cuenta ya se está eliminando desde otra pestaña o dispositivo. Espera unos minutos.');
+});
+
 /**
  * Deja de aceptar programas en la cuenta, antes de eliminarla: otra pestaña puede
  * tener escrituras pendientes, y su sesión dura hasta una hora. `operacion`
- * identifica a quien la cierra: repetir la llamada renueva la marca, y falla si la
- * tiene otro dispositivo.
+ * identifica a quien la cierra; falla si la está eliminando otro dispositivo.
  */
 export async function cerrarCuenta(uid, operacion) {
   const {db, F} = await conectar();
-  try {
-    await F.setDoc(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion});
-  } catch (err) {
-    if (err.code !== 'permission-denied') throw err;
-    throw new Error('Tu cuenta ya se está eliminando desde otra pestaña o dispositivo. Espera unos minutos.');
-  }
+  await conMarca(F.setDoc(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion}));
 }
 
 /** Vuelve a aceptar programas, si fue `operacion` la que cerró la cuenta y no se pudo eliminar. */
@@ -89,20 +89,21 @@ export async function reabrirCuenta(uid, operacion) {
 }
 
 /**
- * Cierra la cuenta `uid` y elimina todos sus programas. Al terminar, la marca está
- * recién renovada: queda tiempo de sobra para eliminar el usuario.
+ * Elimina todos los programas de la cuenta `uid`, que `operacion` cerró antes. Al
+ * terminar, la marca está recién renovada: falta eliminar el usuario.
  */
 export async function eliminarTodo(uid, operacion) {
   const {db, F} = await conectar();
-  const programas = F.query(F.collection(db, 'usuarios', uid, 'guardados'), F.limit(MAX_LOTE));
-  // Un lote admite hasta MAX_LOTE: se repite hasta leer vacío.
+  const programas = F.query(F.collection(db, 'usuarios', uid, 'guardados'), F.limit(MAX_LOTE - 1));
+  // Hasta leer vacío, porque un lote tiene un máximo.
   for (;;) {
-    // Antes de cada lote: si otro dispositivo tomó la operación, esta se detiene.
-    await cerrarCuenta(uid, operacion);
     const {docs} = await F.getDocs(programas);
-    if (!docs.length) return;
     const lote = F.writeBatch(db);
+    // En el mismo lote, que es todo o nada: si esta pestaña estuvo suspendida y perdió
+    // la marca, no borra nada. Con `update`, también falla si la cuenta se reabrió.
+    lote.update(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion});
     docs.forEach(d => lote.delete(d.ref));
-    await lote.commit();
+    await conMarca(lote.commit());
+    if (!docs.length) return;
   }
 }
