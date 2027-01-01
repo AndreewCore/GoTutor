@@ -61,8 +61,8 @@ h1,h2,h3,h4{margin:0}
 .pmenu .who small{display:block;overflow-wrap:anywhere;color:var(--muted);font-size:12.5px;line-height:1.35}
 .pmenu .stat{padding:6px 10px 8px;font-size:13px;color:var(--muted)}
 .pmenu .stat b{color:var(--ink)}
-.pmenu button{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:0;background:none;cursor:pointer}
-.pmenu button:hover{background:var(--surface-2)}
+.pmenu button,.pmenu a{display:block;width:100%;text-align:left;padding:8px 10px;border-radius:10px;border:0;background:none;cursor:pointer}
+.pmenu button:hover,.pmenu a:hover{background:var(--surface-2)}
 .pmenu .sep{border-top:1px dashed var(--line);margin:6px 0}
 
 .bar-end{margin-left:auto;display:flex;align-items:center;gap:10px;flex:none}
@@ -383,6 +383,12 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .card.start{margin-left:auto;flex:0 1 330px;padding:16px 20px;gap:6px;background:var(--surface);border-color:var(--accent)}
 .card.start h2{font-size:16px}
 .card.start .btn{margin-top:6px}
+.texto{max-width:720px}
+.texto h1{font-weight:800;font-size:28px;letter-spacing:-.01em}
+.texto h2{font-weight:800;font-size:19px;margin:28px 0 6px}
+.texto p,.texto li{line-height:1.6}
+.texto ul{padding-left:20px}
+.texto a{color:var(--accent)}
 .level + .level{margin-top:32px}
 .level-h{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;margin-bottom:14px}
 .level-h h2{font-weight:800;font-size:21px}

@@ -1,4 +1,4 @@
-/** Router por hash: #ejemplos, #libre, #guardados, #guardado/<id>, #documentacion[/<sección>]. */
+/** Router por hash: #ejemplos, #libre, #guardados, #guardado/<id>, #documentacion[/<sección>], #privacidad. */
 import {desmontarArbol} from './arbol/vista.js';
 import {renderBar} from './barra.js';
 import {ui} from './estado.js';
@@ -7,9 +7,10 @@ import {bindDocumentacion, irASeccion, viewDocumentacion} from './vistas/documen
 import {viewEjemplos} from './vistas/ejemplos.js';
 import {analizarNb, bindNotes, viewCuaderno} from './vistas/cuaderno.js';
 import {viewGuardados} from './vistas/guardados.js';
+import {viewPrivacidad} from './vistas/privacidad.js';
 import {bindEditor, viewLibre} from './vistas/libre.js';
 
-const TITULOS = {ejemplos:'Ejemplos', libre:'Análisis libre', guardados:'Guardados', guardado:'Cuaderno', documentacion:'Documentación'};
+const TITULOS = {ejemplos:'Ejemplos', libre:'Análisis libre', guardados:'Guardados', guardado:'Cuaderno', documentacion:'Documentación', privacidad:'Aviso de privacidad'};
 
 /** Dibuja la vista que indica el hash actual. */
 export function route() {
@@ -19,7 +20,7 @@ export function route() {
   if (next === 'documentacion' && ui.view === next && irASeccion(param)) { ui.param = param; return; }
   if (next !== ui.view || (param || null) !== ui.param) { ui.renaming = false; ui.nbFile = 0; }
   ui.view = next; ui.param = param || null; ui.menu = false; ui.fsel = null;
-  const html = {ejemplos:viewEjemplos, libre:viewLibre, guardados:viewGuardados, guardado:() => viewCuaderno(ui.param), documentacion:viewDocumentacion}[ui.view]();
+  const html = {ejemplos:viewEjemplos, libre:viewLibre, guardados:viewGuardados, guardado:() => viewCuaderno(ui.param), documentacion:viewDocumentacion, privacidad:viewPrivacidad}[ui.view]();
   desmontarArbol();
   $('#view').innerHTML = html;
   $('#view').scrollTop = 0;

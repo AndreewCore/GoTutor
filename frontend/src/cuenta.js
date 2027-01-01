@@ -8,10 +8,12 @@ import {fijarUsuario, usuarioActual} from './auth.js';
 import {renderBar} from './barra.js';
 import {persistDraft, st} from './estado.js';
 import {closeModal, openModal, toast} from './interfaz.js';
-import {cerrarSesionGoogle, conectar, firebaseConfigurado, iniciarSesionGoogle, observarSesion} from './nube/firebase.js';
+import {
+  cerrarSesionGoogle, conectar, confirmarIdentidad, datosDeCuenta, eliminarUsuario, firebaseConfigurado, iniciarSesionGoogle, observarSesion
+} from './nube/firebase.js';
 import {esCancelacion, mensajeNube} from './nube/errores.js';
 import {route} from './router.js';
-import {plural} from './util.js';
+import {descargar, plural} from './util.js';
 
 // Recuerda que aquí hubo una sesión, para no descargar Firebase a quien nunca la inició.
 const SESION_KEY = 'gotutor.sesion';
@@ -143,4 +145,61 @@ export async function recargar() {
   await G.sincronizado();
   await G.cargar();
   route();
+}
+
+/** Descarga un JSON con los datos de la cuenta y todos sus programas, leídos de la nube. */
+export async function descargarDatos() {
+  const {uid} = usuarioActual();
+  try {
+    const completo = await G.sincronizado();
+    const [cuenta, programas] = await Promise.all([datosDeCuenta(), almacenFirestore.listar(uid)]);
+    const fecha = new Date().toISOString();
+    descargar(`gotutor-datos-${fecha.slice(0, 10)}.json`, JSON.stringify({exportado:fecha, cuenta, programas}, null, 2), 'application/json');
+    if (!completo) toast('La descarga no incluye los cambios que aún no se guardan en tu cuenta');
+  } catch (err) {
+    toast(mensajeNube(err));
+  }
+}
+
+/** Explica qué se borra y pide confirmación para eliminar la cuenta. */
+export function ofrecerEliminar() {
+  const {uid} = usuarioActual(), n = G.todos().length;
+  openModal({
+    title:'Eliminar tu cuenta',
+    body:`<p>Se borrarán de la nube ${n === 1 ? 'tu programa' : `tus ${n} programas`}, con sus notas, y tu cuenta de GoTutor. No se puede deshacer. Tu cuenta de Google no cambia.</p>
+      <p>Google te pedirá confirmar que eres tú. El borrador de Análisis libre se queda en este navegador.</p>`,
+    actions:[
+      {label:'Cancelar', cls:'ghost', run:closeModal},
+      {label:'Descargar mis datos', run:descargarDatos},
+      {label:'Eliminar cuenta', cls:'danger', submit:true, run:() => { closeModal(); eliminarCuenta(uid); }}
+    ]
+  });
+}
+
+/** Elimina los programas y después la cuenta `uid`: al revés, ya no habría permiso para borrarlos. */
+async function eliminarCuenta(uid) {
+  if (uid !== usuarioActual().uid) return;
+  let vacia = false;
+  try {
+    await confirmarIdentidad();
+    toast('Eliminando tu cuenta…');
+    // Una escritura que llegara después volvería a crear un programa.
+    await G.sincronizado();
+    await almacenFirestore.eliminarTodo(uid);
+    vacia = true;
+    await eliminarUsuario();
+  } catch (err) {
+    if (esCancelacion(err)) return;
+    await recargar();
+    toast(vacia ? `Tus programas se eliminaron, pero la cuenta no: ${mensajeNube(err)}` : mensajeNube(err), 'Sesión');
+    return;
+  }
+  await cambiarSesion(null);
+  const d = st.draft;
+  if (d.savedUid === uid) {
+    Object.assign(d, {savedId:null, savedUid:null, savedFiles:null, dirty:true});
+    persistDraft();
+  }
+  route();
+  toast('Tu cuenta se eliminó');
 }

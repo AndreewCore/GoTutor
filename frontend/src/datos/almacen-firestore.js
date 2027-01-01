@@ -8,6 +8,9 @@
 import {comprobar} from './conflicto.js';
 import {conectar} from '../nube/firebase.js';
 
+/** Escrituras que Firestore acepta en un lote. */
+const MAX_LOTE = 500;
+
 /** Devuelve los programas del usuario `uid`. */
 export async function listar(uid) {
   const {db, F} = await conectar();
@@ -37,4 +40,18 @@ export async function actualizar(id, cambios, base, uid) {
 export async function eliminar(id, uid) {
   const {db, F} = await conectar();
   await F.deleteDoc(F.doc(db, 'usuarios', uid, 'guardados', id));
+}
+
+/** Elimina todos los programas del usuario `uid`. */
+export async function eliminarTodo(uid) {
+  const {db, F} = await conectar();
+  const programas = F.query(F.collection(db, 'usuarios', uid, 'guardados'), F.limit(MAX_LOTE));
+  // Por lotes, y hasta leer vacío: otra pestaña pudo guardar algo mientras tanto.
+  for (;;) {
+    const {docs} = await F.getDocs(programas);
+    if (!docs.length) return;
+    const lote = F.writeBatch(db);
+    docs.forEach(d => lote.delete(d.ref));
+    await lote.commit();
+  }
 }

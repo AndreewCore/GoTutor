@@ -5,6 +5,7 @@ const MENSAJES = {
   'auth/network-request-failed':'No hay conexión con Google. Revisa tu internet e inténtalo de nuevo.',
   'auth/unauthorized-domain':'Esta dirección no está autorizada para iniciar sesión con Google.',
   'auth/user-disabled':'Esta cuenta está deshabilitada.',
+  'auth/user-mismatch':'Elegiste otra cuenta de Google. Usa la misma con la que entraste.',
   'permission-denied':'Tu cuenta no tiene permiso, o el programa es demasiado grande.',
   'unauthenticated':'Tu sesión venció. Vuelve a iniciar sesión.',
   'invalid-argument':'El programa es demasiado grande para guardarlo en tu cuenta.',

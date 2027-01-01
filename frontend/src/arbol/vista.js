@@ -7,7 +7,7 @@
 import * as local from '../datos/local.js';
 import {categoriasPorPosicion} from '../resaltado.js';
 import {ui} from '../estado.js';
-import {$, esc} from '../util.js';
+import {$, descargar, esc} from '../util.js';
 import {nodoSVG, ramasSVG, svgCompleto} from './dibujo.js';
 import {apagar, iluminar, revelar, revelarIluminado} from './enlace.js';
 import {ALTO, FILA, abiertosIniciales, ancestros, cajasIniciales, construccion, crearModelo, distribuir, hijosVisibles, acortar, ocupaVariasLineas, recortar, recorrer, textoDe, tokenEn} from './modelo.js';
@@ -577,12 +577,7 @@ function terminar() {
 function exportar() {
   const css = getComputedStyle(document.documentElement);
   const svg = svgCompleto(v.e.modelo, v.dis, `Árbol sintáctico de ${v.archivo}`, t => css.getPropertyValue(`--${t}`).trim());
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([svg], {type:'image/svg+xml'}));
-  a.download = `arbol-${v.archivo.replace(/\.go$/i, '')}.svg`;
-  a.click();
-  // Firefox empieza la descarga después del clic: revocar ya la cancelaría.
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  descargar(`arbol-${v.archivo.replace(/\.go$/i, '')}.svg`, svg, 'image/svg+xml');
 }
 
 /* ---------- Eventos ---------- */

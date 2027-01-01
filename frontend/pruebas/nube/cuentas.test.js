@@ -193,3 +193,19 @@ test('pasar dos veces a la vez, o reintentar, no crea duplicados', async () => {
   assert.deepEqual((await almacen.listar(ana)).map(p => p.name).sort(), ['Dos', 'Uno']);
   assert.deepEqual(await migracion.porPasar(), []);
 });
+
+test('eliminar la cuenta borra todos sus programas y los de nadie más', async () => {
+  await entrar('beto');
+  await almacen.guardar(programa({name:'De Beto'}), beto);
+  const uid = await entrar('carla');
+  for (const id of ['s-uno', 's-dos', 's-tres']) await almacen.guardar(programa({id}), uid);
+  await rechaza(almacen.eliminarTodo(beto), 'los de otra cuenta');
+  await almacen.eliminarTodo(uid);
+  assert.deepEqual(await almacen.listar(uid), []);
+  assert.equal((await nube.datosDeCuenta()).correo, 'carla@example.com');
+  await nube.eliminarUsuario();
+  assert.equal(conexion.auth.currentUser, null);
+  assert.notEqual(await entrar('carla'), uid, 'al volver a entrar, la cuenta es otra');
+  await entrar('beto');
+  assert.deepEqual((await almacen.listar(beto)).map(p => p.name), ['De Beto']);
+});
