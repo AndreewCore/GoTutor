@@ -43,7 +43,12 @@ test('con rangos cruzados, cada nombre va con su declaración', () => {
   assert.deepEqual(tokens.map((_, t) => pos.get(m.deToken[t]).y), tokens.map((_, t) => t * FILA + ALTO / 2));
   const [a, b] = m.nodos.filter(n => n.tipo === 'VarDecl').map(n => pos.get(n.id));
   assert.deepEqual([a.y0, a.y1], [1, 5].map(t => t * FILA + ALTO / 2));
-  assert.ok(b.y - a.y >= FILA && b.x > a.x, 'cada rama con su altura y su tronco');
+  assert.ok(b.y - a.y >= FILA && b.tronco > a.tronco, 'cada rama con su altura y su tronco');
+  for (const plegada of m.nodos.filter(n => n.tipo === 'VarDecl')) {
+    const d = distribuir(m, id => id !== plegada.id);
+    const [p, q] = m.nodos.filter(n => n.tipo === 'VarDecl').map(n => d.pos.get(n.id));
+    assert.ok(q.y - p.y >= FILA, 'separadas también con una plegada');
+  }
 });
 
 test('un nodo sin texto conserva su lugar entre los hermanos', () => {

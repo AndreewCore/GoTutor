@@ -1,5 +1,5 @@
 /** Convierte el árbol en SVG: lo usan la vista interactiva y el archivo que se exporta. */
-import {ALTO, HUECO, etiqueta} from './modelo.js';
+import {ALTO, etiqueta} from './modelo.js';
 
 /** Escapa texto para XML; los caracteres que XML no admite se cambian por �. */
 const xml = s => s.toWellFormed()
@@ -24,7 +24,7 @@ export function nodoSVG(n, p, {abierto = false, tipoX = null, clase = '', atribu
 
 /** Líneas de un nodo a sus hijos: una salida, un tronco vertical y una rama por hijo. */
 export function ramasSVG(p, hijos, clase = '') {
-  const sale = r1(p.x + p.w), tronco = r1(p.x + p.w + HUECO - 6);
+  const sale = r1(p.x + p.w), tronco = r1(p.tronco);
   const ys = hijos.map(h => h.y);
   const ramas = hijos.map(h => `M${tronco} ${r1(h.y)}H${r1(h.x)}`).join('');
   return `<path class="rama ${clase}" d="M${sale} ${r1(p.y)}H${tronco}M${tronco} ${r1(Math.min(p.y, ...ys))}V${r1(Math.max(p.y, ...ys))}${ramas}"/>`;

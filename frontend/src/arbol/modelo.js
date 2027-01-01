@@ -13,8 +13,8 @@ const MAX_TEXTO = 20;
 // Filas que un padre puede bajar respecto a su primer hijo: en una función larga,
 // centrarlo lo dejaría lejos de donde empieza su código.
 const BAJADA = 7;
-// Sangría entre hermanos cuyas ramas se cruzan, para que cada una tenga su propio tronco.
-const SANGRIA = 12;
+// Entre los troncos de hermanos cuyas ramas se cruzan; a partir de MAX_TRONCOS se repiten.
+const TRONCO = 8, MAX_TRONCOS = 8;
 
 /** Recorta un texto para que quepa en un nodo, sin partir un emoji. */
 export function recortar(s, max = MAX_TEXTO) {
@@ -152,18 +152,32 @@ export function abiertosIniciales(modelo, {ancho, filas, todos = false}) {
   return abiertos;
 }
 
+/** Grupos de hermanos cuyos rangos se cruzan, como a y b en `var a, b = 1, 2`. */
+function cruces(modelo, hermanos) {
+  const grupos = [];
+  let hasta = -1, grupo = [];
+  for (const h of hermanos) {
+    const n = modelo.nodos[h];
+    if (!n.hijos.length) continue;
+    if (n.desde > hasta) grupos.push(grupo = []);
+    grupo.push(h);
+    hasta = Math.max(hasta, n.hasta);
+  }
+  return grupos.filter(g => g.length > 1);
+}
+
 /**
  * Posición de cada nodo visible, con la raíz a la izquierda y los tokens en una
  * columna a la derecha, uno por fila y en el orden del código.
  * Devuelve {orden, pos, hijos, ancho, alto, tipoX, anchoTipos}: `pos` va de id a
- * {x, y, w}, con x en el borde izquierdo e y en el centro, y en los nodos abiertos `y0` e `y1`,
- * las de su primer y último hijo; `hijos`, de cada nodo
+ * {x, y, w}, con x en el borde izquierdo e y en el centro, `tronco`, la x de la línea vertical hacia
+ * sus hijos y, en los abiertos, `y0` e `y1`, las alturas de su primer y último hijo; `hijos`, de cada nodo
  * abierto a los que se dibujan. `tipoX` es donde va el tipo de cada token.
  */
 export function distribuir(modelo, abierto, raiz = 0, todos = false) {
   const {nodos} = modelo;
   const orden = recorrer(modelo, raiz, abierto, todos);
-  const pos = new Map(), hijos = new Map(), hojas = [], sangria = new Map();
+  const pos = new Map(), hijos = new Map(), hojas = [], cruce = new Map();
   const filas = [];
   let derecha = 0, hoja = 0, tipo = 0, clave = 0;
   for (const id of orden) {
@@ -172,26 +186,32 @@ export function distribuir(modelo, abierto, raiz = 0, todos = false) {
     pos.set(id, p);
     if (suyos.length) {
       hijos.set(id, suyos);
-      let hasta = -1, cruces = 0;
-      for (const h of suyos) {
-        if (!nodos[h].hijos.length) continue;
-        cruces = nodos[h].desde <= hasta ? cruces + 1 : 0;
-        hasta = Math.max(hasta, nodos[h].hasta);
-        if (cruces) sangria.set(h, cruces * SANGRIA);
+      for (const grupo of cruces(modelo, suyos)) {
+        const anchos = grupo.map(h => etiqueta(nodos[h], abierto(h)).ancho);
+        const cual = {ancho:Math.max(...anchos), total:Math.min(grupo.length, MAX_TRONCOS)};
+        grupo.forEach((h, i) => cruce.set(h, {...cual, i:i % MAX_TRONCOS}));
       }
     } else {
       // Un nodo sin texto propio (una parte omitida, o un tipo que comparten dos nombres) va tras el anterior.
       if (n.lexema !== undefined || n.hijos.length) clave = n.desde;
       filas.push({p, clave});
     }
+    if (id !== raiz && n.lexema === undefined) p.x = pos.get(n.padre).xHijos;
+    p.tronco = p.x + p.w + HUECO - 6;
+    p.xHijos = p.x + p.w + HUECO;
     if (n.lexema !== undefined) {
       hojas.push(p);
       hoja = Math.max(hoja, p.w);
       tipo = Math.max(tipo, n.tipoToken.length * CARACTER);
       continue;
     }
-    if (id !== raiz) { const q = pos.get(n.padre); p.x = q.x + q.w + HUECO + (sangria.get(id) || 0); }
     derecha = Math.max(derecha, p.x + p.w);
+    const c = cruce.get(id);
+    if (!c) continue;
+    // Troncos e hijos a la derecha de todo el grupo: así ninguna rama pasa por encima de otra.
+    p.tronco = p.x + c.ancho + 6 + c.i * TRONCO;
+    p.xHijos = p.x + c.ancho + 12 + c.total * TRONCO;
+    derecha = Math.max(derecha, p.xHijos - HUECO);
   }
   const columna = derecha ? derecha + HUECO : 0;
   hojas.forEach(p => { p.x = columna; });
@@ -206,7 +226,7 @@ export function distribuir(modelo, abierto, raiz = 0, todos = false) {
     // Si las ramas se cruzan, dos hermanos podrían caer a la misma altura.
     let previo = null;
     for (const h of suyos) {
-      if (sangria.has(h) && hijos.has(h)) pos.get(h).y = Math.max(pos.get(h).y, previo + FILA);
+      if (cruce.has(h) && previo !== null) pos.get(h).y = Math.max(pos.get(h).y, previo + FILA);
       if (nodos[h].hijos.length) previo = pos.get(h).y;
     }
     for (const h of suyos) { const {y} = pos.get(h); p.y0 = Math.min(p.y0, y); p.y1 = Math.max(p.y1, y); }
