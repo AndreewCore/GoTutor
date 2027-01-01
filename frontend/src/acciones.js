@@ -58,6 +58,9 @@ function openSaveModal(after) {
   // El código guardado ya no es el que se abrió: otro dispositivo, u otra pestaña, lo cambió.
   const ajeno = existing && d.savedFiles && !mismosArchivos(d.savedFiles, existing.files);
   const doSave = async asCopy => {
+    // Una recarga con el diálogo abierto pudo traer otra versión: se vuelve a preguntar, ya con el aviso.
+    const actual = guardadoDelBorrador();
+    if (existing && !asCopy && !(actual && mismosArchivos(actual.files, existing.files))) { openSaveModal(after); return; }
     const name = ($('#save-name').value.trim() || def).slice(0, 80);
     const now = Date.now();
     const files = cloneFiles(d.files);
