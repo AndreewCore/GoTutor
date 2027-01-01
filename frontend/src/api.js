@@ -1,4 +1,16 @@
 /** Cliente de la API Flask (backend/app.py). */
+import {usuarioActual} from './auth.js';
+import {tokenDeSesion} from './nube/firebase.js';
+
+/** Envía el código, con el token de la sesión si la hay. */
+async function enviar(codigo, archivo, renovar) {
+  const token = usuarioActual().invitado ? null : await tokenDeSesion(renovar);
+  return fetch('/api/analizar', {
+    method:'POST',
+    headers:{'Content-Type':'application/json', ...(token && {Authorization:`Bearer ${token}`})},
+    body:JSON.stringify({codigo, archivo})
+  });
+}
 
 /**
  * Envía un archivo al analizador y devuelve el resultado de las tres fases.
@@ -7,11 +19,9 @@
 export async function analizar(codigo, archivo) {
   let res;
   try {
-    res = await fetch('/api/analizar', {
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({codigo, archivo})
-    });
+    res = await enviar(codigo, archivo, false);
+    // El token pudo vencer justo en el camino, o el reloj de este equipo está mal.
+    if (res.status === 401) res = await enviar(codigo, archivo, true);
   } catch {
     throw new Error('No se pudo conectar con el analizador. ¿Está corriendo el servidor Flask?');
   }

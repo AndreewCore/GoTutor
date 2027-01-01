@@ -9,8 +9,10 @@ Variables de entorno:
                                por su cuenta: en la web guardaría el código de otras personas
   GOTUTOR_PROXIES              cuántos proxies de confianza hay delante (0)
   GOTUTOR_ANALISIS_POR_MINUTO  análisis por minuto y por IP (60)
+  GOTUTOR_ANALISIS_POR_CUENTA  análisis por minuto y por cuenta, además del límite por IP (60)
   GOTUTOR_FIREBASE_PROYECTO    id del proyecto de Firebase. Permite en las cabeceras lo que
-                               necesita el inicio de sesión; vacío, solo hay modo invitado
+                               necesita el inicio de sesión y verifica los tokens; vacío, solo
+                               hay modo invitado
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import aislamiento
+from identidad import SesionInvalida, SinVerificar, Verificador, token_de
 from tasa import LimiteDeTasa, clave_de_ip
 
 DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
@@ -81,6 +84,8 @@ if _proxies := int(os.environ.get("GOTUTOR_PROXIES", 0)):
     app.wsgi_app = ProxyFix(app.wsgi_app, x_for=_proxies)
 
 limite = LimiteDeTasa(int(os.environ.get("GOTUTOR_ANALISIS_POR_MINUTO", 60)))
+limite_cuenta = LimiteDeTasa(int(os.environ.get("GOTUTOR_ANALISIS_POR_CUENTA", 60)))
+verificador = Verificador(PROYECTO) if PROYECTO else None
 
 
 @app.after_request
@@ -105,6 +110,27 @@ def _reintentar(mensaje: str, estado: int, segundos: float):
     return respuesta, estado
 
 
+def cuenta_actual() -> str | None:
+    """Uid de la cuenta que hace la petición, o None si es un invitado. Lanza SesionInvalida."""
+    token = token_de(request.headers.get("Authorization")) if verificador else None
+    if token is None:
+        return None
+    try:
+        return verificador.uid(token)
+    except SinVerificar:
+        # Analizar no exige una cuenta: sin las claves de Google sigue valiendo el límite por IP.
+        app.logger.warning("No se pudieron descargar las claves de Google para verificar la sesión.")
+        return None
+
+
+@app.errorhandler(SesionInvalida)
+def sesion_invalida(_error):
+    """Un token que no sirve se rechaza; tratarlo como invitado ocultaría el problema."""
+    respuesta = jsonify(error="Tu sesión venció. Vuelve a iniciar sesión.")
+    respuesta.headers["WWW-Authenticate"] = "Bearer"
+    return respuesta, 401
+
+
 @app.get("/api/salud")
 def salud():
     """Confirma que la API está viva (la usa el frontend para avisar si no hay servidor)."""
@@ -115,7 +141,13 @@ def salud():
 def analizar():
     """Recibe {codigo, archivo} y devuelve el resultado de las tres fases."""
     cliente = clave_de_ip(request.remote_addr)
-    if espera := limite.espera(cliente):
+    espera = limite.espera(cliente)
+    # El límite por IP va primero: también frena a quien manda tokens inventados.
+    if not espera and (uid := cuenta_actual()):
+        # Los cupos simultáneos pasan a contarse por cuenta: en un aula, muchas comparten la IP.
+        cliente = f"cuenta:{uid}"
+        espera = limite_cuenta.espera(cliente)
+    if espera:
         return _reintentar("Hiciste muchos análisis seguidos. Espera unos segundos e inténtalo de nuevo.",
                            429, espera)
     try:
