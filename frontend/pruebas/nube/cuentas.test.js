@@ -244,6 +244,37 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   assert.deepEqual((await almacen.listar(beto)).map(p => p.name), ['De Beto']);
 });
 
+/** Pone la marca de eliminación de `uid` con `minutos` de antigüedad, como administrador del emulador. */
+async function marcaDeHace(minutos, uid, por) {
+  const url = `http://127.0.0.1:8080/v1/projects/demo-gotutor/databases/(default)/documents/usuarios/${uid}/estado/eliminacion`;
+  const desde = {timestampValue:new Date(Date.now() - minutos * 60000).toISOString()};
+  const r = await fetch(url, {
+    method:'PATCH', headers:{Authorization:'Bearer owner', 'Content-Type':'application/json'},
+    body:JSON.stringify({fields:{desde, por:{stringValue:por}}})
+  });
+  assert.equal(r.status, 200);
+}
+
+test('la marca de eliminación vence: a los 5 minutos cambia de operación y a las 2 horas deja guardar', async () => {
+  const uid = await entrar('dora');
+  await almacen.guardar(programa(), uid);
+  await marcaDeHace(4, uid, 'vieja');
+  await assert.rejects(almacen.cerrarCuenta(uid, 'nueva'), /ya se está eliminando/);
+  await almacen.cerrarCuenta(uid, 'vieja');
+  for (const minutos of [6, 119, 121]) {
+    await marcaDeHace(minutos, uid, 'vieja');
+    await assert.rejects(almacen.eliminarTodo(uid, 'vieja'), /ya se está eliminando/, `${minutos} min`);
+    assert.equal((await almacen.listar(uid)).length, 1);
+  }
+  await almacen.guardar(programa({notes:'tras dos horas'}), uid);
+  await marcaDeHace(119, uid, 'vieja');
+  await rechaza(almacen.guardar(programa(), uid), 'antes de dos horas');
+  await almacen.cerrarCuenta(uid, 'nueva');
+  await almacen.eliminarTodo(uid, 'nueva');
+  assert.deepEqual(await almacen.listar(uid), []);
+  await almacen.reabrirCuenta(uid, 'nueva');
+});
+
 /** Analiza como Ana con una API falsa que responde `estados` en orden. Da los tokens que se enviaron. */
 async function analizarCon(estados, {invitado = false, renovable = true} = {}) {
   const auth = await vite.ssrLoadModule('/src/auth.js'), api = await vite.ssrLoadModule('/src/api.js');
