@@ -177,8 +177,10 @@ test('actualizar no pisa lo que cambió en otro dispositivo', async () => {
 test('un programa editado en otra pestaña durante el paso no se borra del navegador', async () => {
   await navegador.guardar(programa());
   const paso = migracion.pasar(ana);
-  // listar() de la nube tarda al menos una petición: la edición ocurre antes de borrar.
-  await navegador.guardar(programa({notes:'edición tardía'}));
+  // Con el id ya reservado, la subida está en camino: la edición llega antes del borrado.
+  let reservado;
+  while (!reservado?.idNube) [reservado] = (await navegador.listar()).filter(p => p.id === 's-uno');
+  await navegador.guardar({...reservado, notes:'edición tardía'});
   const r = await paso;
   const quedan = await migracion.porPasar();
   assert.deepEqual([r.pasados, r.fallidos, quedan.map(p => p.notes)], [0, 1, ['edición tardía']]);
