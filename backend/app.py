@@ -9,12 +9,15 @@ Variables de entorno:
                                por su cuenta: en la web guardaría el código de otras personas
   GOTUTOR_PROXIES              cuántos proxies de confianza hay delante (0)
   GOTUTOR_ANALISIS_POR_MINUTO  análisis por minuto y por IP (60)
+  GOTUTOR_FIREBASE_PROYECTO    id del proyecto de Firebase. Permite en las cabeceras lo que
+                               necesita el inicio de sesión; vacío, solo hay modo invitado
 """
 
 from __future__ import annotations
 
 import math
 import os
+import re
 from pathlib import Path
 
 from flask import Flask, Response, jsonify, request, send_from_directory
@@ -27,25 +30,47 @@ DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 MAX_CODIGO = 100_000  # caracteres; un programa de práctica nunca se acerca a esto
 MAX_CUERPO = 1_000_000  # bytes; holgado para MAX_CODIGO con caracteres escapados
 
-CABECERAS = {
-    # Sin 'unsafe-inline': si algún día se cuela HTML del alumno en la página, no se ejecuta.
-    "Content-Security-Policy": "; ".join([
-        "default-src 'none'",
-        "script-src 'self'",
-        "style-src 'self' https://fonts.googleapis.com",
-        "font-src https://fonts.gstatic.com",
-        "img-src 'self'",
-        "connect-src 'self'",
-        "base-uri 'none'",
-        "form-action 'none'",
-        "frame-ancestors 'none'",
-    ]),
-    "X-Content-Type-Options": "nosniff",
-    "X-Frame-Options": "DENY",
-    "Referrer-Policy": "strict-origin-when-cross-origin",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-    "Cross-Origin-Opener-Policy": "same-origin",
-}
+
+def cabeceras(proyecto: str) -> dict[str, str]:
+    """Cabeceras de seguridad; con un proyecto de Firebase, solo agregan lo que usa su SDK."""
+    guiones, conexiones, marcos, ventanas = "", "", "'none'", "same-origin"
+    if proyecto:
+        guiones = " https://apis.google.com"
+        conexiones = "".join(f" https://{api}.googleapis.com" for api in ("identitytoolkit", "securetoken", "firestore"))
+        marcos = f"https://{proyecto}.firebaseapp.com"
+        # Con same-origin, la página pierde el contacto con la ventana de Google que abre.
+        ventanas = "same-origin-allow-popups"
+    return {
+        # Sin 'unsafe-inline': si algún día se cuela HTML del alumno en la página, no se ejecuta.
+        "Content-Security-Policy": "; ".join([
+            "default-src 'none'",
+            f"script-src 'self'{guiones}",
+            "style-src 'self' https://fonts.googleapis.com",
+            "font-src https://fonts.gstatic.com",
+            "img-src 'self'",
+            f"connect-src 'self'{conexiones}",
+            f"frame-src {marcos}",
+            "base-uri 'none'",
+            "form-action 'none'",
+            "frame-ancestors 'none'",
+        ]),
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        "Cross-Origin-Opener-Policy": ventanas,
+    }
+
+
+def proyecto_de_firebase(valor: str) -> str:
+    """Valida el id del proyecto: termina dentro de la CSP, donde un ';' agregaría directivas."""
+    if valor and not re.fullmatch(r"[a-z][a-z0-9-]{4,28}[a-z0-9]", valor):
+        raise ValueError("GOTUTOR_FIREBASE_PROYECTO no es un id de proyecto de Firebase válido.")
+    return valor
+
+
+PROYECTO = proyecto_de_firebase(os.environ.get("GOTUTOR_FIREBASE_PROYECTO", ""))
+CABECERAS = cabeceras(PROYECTO)
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = MAX_CUERPO

@@ -1,2 +1,5 @@
 allowBuilds:
   esbuild: true
+  # Sus scripts no hacen falta: uno lee la config del hosting de Firebase y el otro solo avisa.
+  '@firebase/util': false
+  protobufjs: false

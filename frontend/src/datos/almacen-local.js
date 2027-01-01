@@ -4,8 +4,10 @@
  * Implementa la misma interfaz que almacen-firestore.js; guardados.js elige uno.
  * Todas las funciones son async para que ambos almacenes sean intercambiables.
  */
+import {comprobar} from './conflicto.js';
 import * as local from './local.js';
 import {semilla} from './semilla.js';
+import {nuevoId} from '../util.js';
 
 const KEY = 'gotutor.saved';
 
@@ -30,6 +32,29 @@ export async function guardar(prog) {
   const lista = leer();
   const i = lista.findIndex(s => s.id === prog.id);
   if (i >= 0) lista[i] = prog; else lista.push(prog);
+  local.set(KEY, lista);
+}
+
+/**
+ * Devuelve el programa `id` con su `idNube`: el que tendrá en la cuenta al pasarlo.
+ * La primera vez, o con `otro`, lo elige y lo anota: un reintento usa el mismo.
+ */
+export function conIdNube(id, otro = false) {
+  const lista = leer();
+  const prog = lista.find(s => s.id === id);
+  if (prog && (otro || !prog.idNube)) {
+    prog.idNube = nuevoId();
+    local.set(KEY, lista);
+  }
+  return prog;
+}
+
+/** Cambia solo los campos de `cambios`; falla si en otra pestaña ya no valen lo que en `base`. */
+export async function actualizar(id, cambios, base) {
+  const lista = leer();
+  const prog = lista.find(s => s.id === id);
+  comprobar(prog, base, cambios);
+  Object.assign(prog, cambios);
   local.set(KEY, lista);
 }
 

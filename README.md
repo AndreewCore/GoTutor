@@ -43,7 +43,8 @@ GoTutor/
         ├── vistas/           Ejemplos, Análisis libre, Guardados, Cuaderno, Documentación
         ├── datos/            ejemplos, reglas de la especificación, textos del tutor y guardados
         ├── estilos.css       paletas clara y oscura, y estilos de toda la interfaz
-        ├── nube/firebase.js  esqueleto de login con Google (pendiente)
+        ├── nube/             conexión con Firebase: inicio de sesión con Google
+        ├── cuenta.js         entrar, salir y qué almacén usa cada sesión
         └── …
 ```
 
@@ -80,7 +81,8 @@ Un cambio en el analizador se ve en el siguiente análisis, porque cada uno corr
 en un proceso nuevo; un cambio en `app.py` sí pide reiniciar.
 
 Pruebas: `cd backend && python -m unittest -v`, y `cd frontend && pnpm test` para el
-modelo del [árbol interactivo](#árbol-interactivo).
+modelo del [árbol interactivo](#árbol-interactivo). Las cuentas se prueban con
+`pnpm test:nube` ([detalles](#cuentas-y-nube)).
 
 - `test_lexico.py`, `test_punto_y_coma.py`: cada apartado de «Lexical elements»
   de la especificación de Go y la inserción automática de `;`. Los rangos
@@ -355,6 +357,7 @@ que hay que evitar es que una entrada agote el servidor.
 | `GOTUTOR_LOGS` | `1` escribe los logs de abajo | `1` con `python app.py`; apagado con `app:app` |
 | `GOTUTOR_PROXIES` | Cuántos proxies de confianza hay delante, para leer la IP real | `0` |
 | `GOTUTOR_ANALISIS_POR_MINUTO` | Límite por IP | `60` |
+| `GOTUTOR_FIREBASE_PROYECTO` | Id del proyecto de Firebase; permite el [inicio de sesión](#cuentas-y-nube) en las cabeceras | vacío |
 
 ## Árbol interactivo
 
@@ -466,27 +469,52 @@ estos códigos: 400 (petición mal formada), 413 (código demasiado grande), 422
 análisis pasó el tiempo, la memoria o el tamaño de respuesta), 429 (demasiadas
 peticiones) o 503 (sin cupo). Los dos últimos traen `Retry-After`.
 
-## Inicio de sesión y nube (pendiente)
+## Cuentas y nube
 
-Por ahora todos usan el perfil **Invitado**, y los programas guardados y las
-notas viven en el `localStorage` del navegador. La estructura para Firebase ya
-existe, pero no está conectada:
+Sin configurar nada, todos usan el perfil **Invitado**: los programas y las notas
+viven en el `localStorage` del navegador y Firebase ni siquiera se descarga. Con
+Firebase configurado, el menú del perfil permite entrar con Google y los
+programas quedan en la cuenta.
 
-- `frontend/src/nube/firebase.js`: login con Google (Firebase Auth).
-- `frontend/src/datos/almacen-firestore.js`: guardados por usuario en
-  `usuarios/{uid}/guardados/{id}`. Trae las reglas de seguridad previstas.
-- `frontend/src/datos/guardados.js`: las vistas solo hablan con este módulo;
-  para cambiar a la nube basta con `usarAlmacen(almacenFirestore, uid)`.
+- `frontend/src/nube/firebase.js`: carga el SDK y abre la ventana de Google.
+- `frontend/src/cuenta.js`: entrar, salir y recuperar la sesión, también si cambia
+  en otra pestaña.
+- `frontend/src/datos/almacen-firestore.js`: programas de cada cuenta en
+  `usuarios/{uid}/guardados/{id}`. Las vistas solo hablan con `datos/guardados.js`.
+- `frontend/src/datos/migracion.js`: pasa los programas del modo invitado a la
+  cuenta. Cada uno se quita del navegador solo cuando ya está en la nube.
+- `firestore.rules`: cada cuenta lee y escribe solo lo suyo, con los campos y
+  tamaños esperados. Lo que no aparece allí está prohibido.
 
-Para conectarlo: `pnpm add firebase`, crear el proyecto en Firebase (plan Spark,
-gratis), activar Google en Authentication y Cloud Firestore, copiar
-`frontend/.env.example` a `frontend/.env.local` con la config, e implementar
-las funciones marcadas como pendientes.
+El borrador de Análisis libre siempre se queda en el navegador.
+
+### Probar sin un proyecto de Firebase
+
+Los emuladores necesitan Java 25 o posterior. Copia `frontend/.env.example` a
+`frontend/.env.local`, pon `VITE_FIREBASE_EMULADOR=1`, `demo-gotutor` como
+`VITE_FIREBASE_PROJECT_ID` y cualquier texto en las otras tres. Luego, en
+`frontend/`, `pnpm emuladores` en una terminal y `pnpm dev` en otra.
+
+`pnpm test:nube` levanta los emuladores y comprueba las reglas, el almacén y el
+paso de programas con el SDK real. No puede correr a la vez que `pnpm emuladores`.
+
+### Conectar un proyecto real
+
+1. Crea el proyecto en la [consola de Firebase](https://console.firebase.google.com)
+   (el plan Spark es gratis) y registra una app web.
+2. En Authentication activa Google y agrega el dominio del sitio a los autorizados.
+3. Crea la base de Cloud Firestore en modo de producción y publica las reglas desde
+   la raíz del repo: `pnpm dlx firebase-tools deploy --only firestore:rules --project <id>`.
+4. Copia la config web a `frontend/.env.local` y compila. Estos valores son
+   públicos: lo que protege los datos son las reglas.
+5. Arranca el servidor con `GOTUTOR_FIREBASE_PROYECTO=<id>`, para que las cabeceras
+   permitan el inicio de sesión. Solo admite el dominio `<id>.firebaseapp.com` como
+   `VITE_FIREBASE_AUTH_DOMAIN`.
 
 ## Integración continua
 
 GitHub Actions (`.github/workflows/ci.yml`) corre las pruebas del backend en
-Python 3.11 y 3.14, y `pnpm test` y `pnpm build` del frontend, en cada PR y en cada push a
+Python 3.11 y 3.14, y `pnpm test`, `pnpm test:nube` y `pnpm build` del frontend, en cada PR y en cada push a
 `dev`, `staging` y `main`. Los PR hacia ramas de fase como `feature/lexico`
 no la corren. También falla si las pruebas dejan archivos sueltos
 en el repo (logs, `parsetab.py`).

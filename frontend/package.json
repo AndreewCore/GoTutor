@@ -7,9 +7,14 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "node --test pruebas/*.test.js"
+    "test": "node --test pruebas/*.test.js",
+    "test:nube": "cd .. && pnpm dlx firebase-tools@16.0.1 emulators:exec --project demo-gotutor --only auth,firestore \"node --test frontend/pruebas/nube/*.test.js\"",
+    "emuladores": "cd .. && pnpm dlx firebase-tools@16.0.1 emulators:start --project demo-gotutor --only auth,firestore"
   },
   "devDependencies": {
     "vite": "^7.0.0"
+  },
+  "dependencies": {
+    "firebase": "^13.5.1"
   }
 }

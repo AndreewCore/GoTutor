@@ -1,17 +1,16 @@
 /** Vista Análisis libre: editor + salida de la fase + tutor. */
 import * as api from '../api.js';
-import * as G from '../datos/guardados.js';
 import {elegirEnCodigo, montarArbol, repintarEnlace} from '../arbol/vista.js';
 import {PHASES} from '../datos/tutor.js';
 import {errorsHTML, fileSelHTML, panel, salidaFase, statusText, stepClass, todosLosErrores, tutorHTML} from '../componentes.js';
-import {activeFile, currentExample, isMulti, persistDraft, resultadoVigente, st, ui} from '../estado.js';
+import {activeFile, currentExample, guardadoDelBorrador, isMulti, persistDraft, resultadoVigente, st, ui} from '../estado.js';
 import {toast} from '../interfaz.js';
 import {gutterHTML, highlight, linesHTML} from '../resaltado.js';
 import {$, esc} from '../util.js';
 
 /** Estado del pill junto a Guardar. */
 function saveLabel() {
-  if (st.draft.savedId && !st.draft.dirty) return ['ok', 'Guardado'];
+  if (guardadoDelBorrador() && !st.draft.dirty) return ['ok', 'Guardado'];
   if (currentExample()) return ['info', 'Ejemplo sin cambios'];
   return ['warn', 'Sin guardar'];
 }
@@ -57,7 +56,7 @@ const analyzeBtn = () => st.analizando
 export function viewLibre() {
   const data = resultadoVigente();
   const e = currentExample();
-  const s = st.draft.savedId && G.buscar(st.draft.savedId);
+  const s = guardadoDelBorrador();
   const src = s ? s.name : e ? e.name : 'Borrador';
   return `<div class="libre">
     <ol class="stepper" id="stepper">${stepperHTML(data)}</ol>

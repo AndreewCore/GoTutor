@@ -59,7 +59,7 @@ export function viewCuaderno(id) {
       ${cell(2, 'léxico', `<div id="nb-lex">${celdaFase(s, 'lex')}</div>`, tutorCompact('lex'))}
       ${cell(3, 'sintáctico', `<div id="nb-syn">${celdaFase(s, 'syn')}</div>`, tutorCompact('syn'))}
       ${cell(4, 'semántico', `<div id="nb-sem">${celdaFase(s, 'sem')}</div>`, tutorCompact('sem'))}
-      ${cell(5, 'notas', `<section class="panel"><div class="ph"><h2 class="pt">Mis notas</h2><span class="sub" id="notestate">${s.notes ? 'Guardadas' : ''}</span></div>
+      ${cell(5, 'notas', `<section class="panel"><div class="ph"><h2 class="pt">Mis notas</h2><span class="sub" id="notestate">${G.falloAlGuardar(s.id) ? 'Sin guardar' : s.notes ? 'Guardadas' : ''}</span></div>
           <textarea class="notes" id="notes" data-id="${s.id}" placeholder="Escribe lo que aprendiste o lo que quieres preguntar en clase…">${esc(s.notes || '')}</textarea></section>`,
         `<div class="tutor compact"><h3>Notas del alumno</h3><p>Se guardan solas mientras escribes y solo las ves tú.</p></div>`)}
     </div>
@@ -102,14 +102,24 @@ export async function analizarNb() {
 export function bindNotes() {
   const ta = $('#notes');
   if (!ta) return;
+  const estado = $('#notestate');
+  const cuenta = G.cuenta();
   let t;
-  ta.addEventListener('input', () => {
-    $('#notestate').textContent = 'Guardando…';
+  /** Guarda lo escrito, si aún no se guardó. */
+  const guardar = async () => {
     clearTimeout(t);
-    t = setTimeout(() => {
-      if (!G.buscar(ta.dataset.id)) return;
-      G.actualizar(ta.dataset.id, {notes:ta.value});
-      $('#notestate').textContent = 'Guardadas';
-    }, 500);
+    // La sesión pudo cambiar desde otra pestaña: estas notas son de la cuenta anterior.
+    if (G.cuenta() !== cuenta) return;
+    const s = G.buscar(ta.dataset.id), notes = ta.value;
+    if (!s || (s.notes === notes && !G.falloAlGuardar(s.id))) return;
+    const ok = await G.actualizar(s.id, {notes});
+    if (ta.value === notes) estado.textContent = ok ? 'Guardadas' : 'Sin guardar';
+  };
+  ta.addEventListener('input', () => {
+    estado.textContent = 'Guardando…';
+    clearTimeout(t);
+    t = setTimeout(guardar, 500);
   });
+  // Al salir del cuadro no se espera: el siguiente clic puede ser "Cerrar sesión".
+  ta.addEventListener('change', guardar);
 }
