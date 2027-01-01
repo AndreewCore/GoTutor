@@ -141,7 +141,10 @@ test('pasar programas no pisa los de la cuenta y los quita del navegador', async
   await almacen.guardar(programa({name:'De la nube'}), ana);
   await navegador.guardar(programa({name:'Del navegador'}));
   await navegador.guardar(programa({id:'viejo', name:'x'.repeat(90)}));
-  assert.deepEqual(await migracion.pasar(ana), {pasados:2, fallidos:0, error:null});
+  const {ids, ...r} = await migracion.pasar(ana);
+  assert.deepEqual(r, {pasados:2, fallidos:0, error:null});
+  assert.deepEqual([...ids.keys()], ['s-uno', 'viejo']);
+  assert.notEqual(ids.get('s-uno'), 's-uno');
   const nombres = (await almacen.listar(ana)).map(p => p.name).sort();
   assert.deepEqual(nombres, ['De la nube', 'Del navegador', 'x'.repeat(80)]);
   assert.deepEqual(await migracion.porPasar(), []);
@@ -154,4 +157,29 @@ test('un programa que la nube rechaza se queda en el navegador', async () => {
   assert.deepEqual([r.pasados, r.fallidos], [1, 1]);
   assert.deepEqual((await migracion.porPasar()).map(p => p.id), ['s-grande']);
   assert.deepEqual((await almacen.listar(ana)).map(p => p.id), ['s-uno']);
+});
+
+test('actualizar no pisa lo que cambió en otro dispositivo', async () => {
+  const base = programa();
+  await almacen.guardar(base, ana);
+  await almacen.actualizar('s-uno', {files:[{name:'main.go', code:'nuevo'}], updated:3}, base, ana);
+  // Esta "pestaña" todavía tiene la versión anterior: sus notas entran sin devolver el código viejo.
+  await almacen.actualizar('s-uno', {notes:'nota', updated:4}, base, ana);
+  const [actual] = await almacen.listar(ana);
+  assert.deepEqual(actual, programa({files:[{name:'main.go', code:'nuevo'}], notes:'nota', updated:4}));
+  await assert.rejects(almacen.actualizar('s-uno', {notes:'otra'}, base, ana), {conflicto:true});
+  await almacen.eliminar('s-uno', ana);
+  await assert.rejects(almacen.actualizar('s-uno', {notes:'otra'}, base, ana), {conflicto:true});
+  await entrar('beto');
+  await rechaza(almacen.actualizar('s-uno', {notes:'otra'}, base, ana), 'otra cuenta');
+});
+
+test('un programa editado en otra pestaña durante el paso no se borra del navegador', async () => {
+  await navegador.guardar(programa());
+  const paso = migracion.pasar(ana);
+  // listar() de la nube tarda al menos una petición: la edición ocurre antes de borrar.
+  await navegador.guardar(programa({notes:'edición tardía'}));
+  const r = await paso;
+  const quedan = await migracion.porPasar();
+  assert.deepEqual([r.pasados, r.fallidos, quedan.map(p => p.notes)], [0, 1, ['edición tardía']]);
 });

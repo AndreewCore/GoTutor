@@ -490,7 +490,7 @@ El borrador de Análisis libre siempre se queda en el navegador.
 
 ### Probar sin un proyecto de Firebase
 
-Los emuladores necesitan Java 21 o posterior. Copia `frontend/.env.example` a
+Los emuladores necesitan Java 25 o posterior. Copia `frontend/.env.example` a
 `frontend/.env.local`, pon `VITE_FIREBASE_EMULADOR=1`, `demo-gotutor` como
 `VITE_FIREBASE_PROJECT_ID` y cualquier texto en las otras tres. Luego, en
 `frontend/`, `pnpm emuladores` en una terminal y `pnpm dev` en otra.

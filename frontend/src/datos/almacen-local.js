@@ -4,6 +4,7 @@
  * Implementa la misma interfaz que almacen-firestore.js; guardados.js elige uno.
  * Todas las funciones son async para que ambos almacenes sean intercambiables.
  */
+import {comprobar} from './conflicto.js';
 import * as local from './local.js';
 import {semilla} from './semilla.js';
 
@@ -30,6 +31,15 @@ export async function guardar(prog) {
   const lista = leer();
   const i = lista.findIndex(s => s.id === prog.id);
   if (i >= 0) lista[i] = prog; else lista.push(prog);
+  local.set(KEY, lista);
+}
+
+/** Cambia solo los campos de `cambios`; falla si en otra pestaña ya no valen lo que en `base`. */
+export async function actualizar(id, cambios, base) {
+  const lista = leer();
+  const prog = lista.find(s => s.id === id);
+  comprobar(prog, base, cambios);
+  Object.assign(prog, cambios);
   local.set(KEY, lista);
 }
 

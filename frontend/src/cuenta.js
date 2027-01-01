@@ -5,6 +5,8 @@ import * as G from './datos/guardados.js';
 import * as local from './datos/local.js';
 import {porPasar, pasar} from './datos/migracion.js';
 import {fijarUsuario, usuarioActual} from './auth.js';
+import {renderBar} from './barra.js';
+import {persistDraft, st} from './estado.js';
 import {closeModal, openModal, toast} from './interfaz.js';
 import {cerrarSesionGoogle, conectar, firebaseConfigurado, iniciarSesionGoogle, observarSesion} from './nube/firebase.js';
 import {esCancelacion, mensajeNube} from './nube/errores.js';
@@ -24,6 +26,8 @@ async function aplicar(u) {
   if ((u ? u.uid : null) === usuarioActual().uid) return;
   fijarUsuario(u);
   await (u ? G.usarAlmacen(almacenFirestore, u.uid) : G.usarAlmacen(almacenLocal));
+  // En Documentación, route() solo se desplaza y no redibuja la barra.
+  renderBar();
   route();
 }
 
@@ -84,6 +88,7 @@ export async function salir() {
 /** Pregunta si se pasan a la cuenta los programas del modo invitado. */
 export async function ofrecerPaso() {
   const n = (await porPasar()).length;
+  const {uid} = usuarioActual();
   if (!n) { toast('No hay programas de este navegador por pasar'); return; }
   openModal({
     title:'Pasar tus programas a tu cuenta',
@@ -91,19 +96,24 @@ export async function ofrecerPaso() {
       <p>Si no ${n === 1 ? 'es tuyo, déjalo' : 'son tuyos, déjalos'} aquí. Puedes hacerlo después desde el menú de tu perfil.</p>`,
     actions:[
       {label:'Ahora no', cls:'ghost', run:closeModal},
-      {label:n === 1 ? 'Pasar programa' : `Pasar ${n} programas`, cls:'primary', submit:true, run:() => { closeModal(); pasarProgramas(); }}
+      {label:n === 1 ? 'Pasar programa' : `Pasar ${n} programas`, cls:'primary', submit:true, run:() => { closeModal(); pasarProgramas(uid); }}
     ]
   });
 }
 
-/** Pasa los programas y muestra el resultado. */
-async function pasarProgramas() {
-  const {uid} = usuarioActual();
-  if (!uid) return;
+/** Pasa los programas a la cuenta `uid`, la que vio la pregunta, y muestra el resultado. */
+async function pasarProgramas(uid) {
+  if (!uid || uid !== usuarioActual().uid) { toast('La sesión cambió: no se pasó ningún programa'); return; }
   toast('Pasando programas…');
   let mensaje;
   try {
     const r = await pasar(uid);
+    const d = st.draft;
+    if (!d.savedUid && r.ids.has(d.savedId)) {
+      d.savedId = r.ids.get(d.savedId);
+      d.savedUid = uid;
+      persistDraft();
+    }
     mensaje = r.fallidos
       ? `${plural(r.fallidos, 'programa sigue', 'programas siguen')} en este navegador: ${mensajeNube(r.error)}`
       : plural(r.pasados, 'programa pasado a tu cuenta', 'programas pasados a tu cuenta');

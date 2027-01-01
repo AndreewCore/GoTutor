@@ -1,4 +1,5 @@
 /** Estado de la interfaz y del borrador de Análisis libre. */
+import * as G from './datos/guardados.js';
 import * as local from './datos/local.js';
 import {STARTER, findExample} from './datos/ejemplos.js';
 
@@ -8,7 +9,7 @@ const DRAFT_KEY = 'gotutor.draft';
 export const starterFiles = () => [{name:'main.go', code:STARTER}];
 
 /** Borrador vacío con la plantilla mínima de Go. */
-const nuevoDraft = () => ({files:starterFiles(), active:0, exampleId:null, savedId:null, dirty:false});
+const nuevoDraft = () => ({files:starterFiles(), active:0, exampleId:null, savedId:null, savedUid:null, dirty:false});
 
 /** Lee el borrador guardado; descarta los de versiones anteriores que no traían files. */
 function leerDraft() {
@@ -44,9 +45,18 @@ export const persistDraft = () => local.set(DRAFT_KEY, st.draft);
 
 /** Reemplaza el borrador entero. */
 export function setDraft(next) {
-  st.draft = {dirty:false, exampleId:null, savedId:null, active:0, ...next};
+  st.draft = {dirty:false, exampleId:null, savedId:null, savedUid:null, active:0, ...next};
   st.resultado = null;
   persistDraft();
+}
+
+/**
+ * Programa guardado del que salió el borrador, o undefined. Se comprueba la cuenta
+ * porque dos cuentas pueden tener programas con el mismo id.
+ */
+export function guardadoDelBorrador() {
+  const {savedId, savedUid = null} = st.draft;
+  return savedId && savedUid === G.cuenta() ? G.buscar(savedId) : undefined;
 }
 
 export const activeFile = () => st.draft.files[st.draft.active];
