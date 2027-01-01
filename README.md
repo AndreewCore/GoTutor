@@ -372,19 +372,22 @@ solo token (un nombre, un literal) se dibuja como ese token.
 - **Construir paso a paso.** Arma el árbol de las hojas a la raíz: cada nodo aparece
   cuando ya están sus hijos. Es el orden de un parser ascendente, simplificado para
   enseñar. Con un nodo elegido construye solo esa rama.
+- **Cajas.** Cada nodo encierra el código que abarca; lo que va en una línea se lee en
+  una línea. En `var a, b = 1, 2` cada declaración reúne lo suyo, así que ahí los tokens
+  no siguen el orden del código.
 - **Ampliar.** El árbol ocupa todo el ancho de Análisis libre. También se puede ocultar
   la explicación de la fase.
 - **Lista.** El mismo árbol como lista desplegable, sin las hojas de puntuación. La
-  elección entre dibujo y lista se recuerda.
+  elección entre dibujo, cajas y lista se recuerda.
 - **Más.** Abrir todo, resumir, mostrar los `;` que Go agrega solo (ocultos al empezar)
-  y exportar a SVG el árbol como se ve, con los colores del tema.
+  y, desde el dibujo, exportar a SVG el árbol como se ve, con los colores del tema.
 
 | Tecla | En el dibujo | Durante la construcción |
 |---|---|---|
 | ← / → | Al padre / al primer hijo (abre la rama) | Paso anterior / siguiente |
 | ↑ / ↓ | A la rama vecina | |
 | Inicio / Fin | A la raíz / al último nodo visible | Primer / último paso |
-| Intro o espacio | Pliega o abre la rama | Espacio: reproduce o pausa |
+| Intro o espacio | Pliega o abre la rama | |
 | + / - / 0 | Acerca / aleja / ajusta | Igual |
 | Esc | | Termina |
 

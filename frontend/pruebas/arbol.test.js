@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {svgCompleto} from '../src/arbol/dibujo.js';
 import {
-  ALTO, FILA, HUECO, abiertosIniciales, ancestros, construccion, crearModelo, distribuir, finDeToken, recortar, recorrer, textoDe, tokenEn
+  ALTO, FILA, HUECO, abiertosIniciales, acortar, ancestros, cajasIniciales, construccion, crearModelo, distribuir, finDeToken, ocupaVariasLineas, recortar, recorrer, textoDe, tokenEn
 } from '../src/arbol/modelo.js';
 
 const tok = (tipo, valor, columna, linea = 1) => ({tipo, valor, linea, columna});
@@ -147,6 +147,21 @@ test('al empezar se abre lo que cabe en el panel, y siempre la raíz', () => {
   assert.ok(distribuir(m, id => parcial.has(id)).alto <= 5 * FILA);
 });
 
+test('las cajas empiezan abiertas hasta un máximo de elementos y de niveles', () => {
+  const m = crearModelo(AST, TOKENS);
+  const conHijos = m.nodos.filter(n => n.hijos.length).map(n => n.id);
+  assert.deepEqual([...cajasIniciales(m, {max:300, niveles:12})], conHijos);
+  assert.deepEqual([...cajasIniciales(m, {max:2, niveles:12})], [0]);
+  assert.equal(cajasIniciales(m, {max:300, niveles:2}).size, 2);
+});
+
+test('un nodo ocupa varias líneas según dónde termina su último token', () => {
+  const tokens = [tok('ID', 'x', 1), tok('CADENA', '`a\nb`', 3), tok('PUNTO_COMA', '\\n', 3, 2)];
+  assert.equal(ocupaVariasLineas({desde:0, hasta:0}, tokens), false);
+  assert.equal(ocupaVariasLineas({desde:0, hasta:1}, tokens), true);
+  assert.equal(ocupaVariasLineas({desde:null, hasta:null}, tokens), false);
+});
+
 test('posición del cursor a token', () => {
   assert.equal(tokenEn(TOKENS, 1, 1), 0);
   assert.equal(tokenEn(TOKENS, 1, 6), 0);
@@ -176,4 +191,6 @@ test('el SVG exportado escapa el código y no lleva caracteres que XML prohíbe'
 test('recortar no parte un emoji', () => {
   assert.equal(recortar('😀😀😀', 2), '😀…');
   assert.equal(recortar('a\n\tb'), 'a b');
+  assert.equal(acortar('"a  b\n c"', 40), '"a  b\n c"');
+  assert.equal(acortar('a  bcd', 4), 'a  …');
 });

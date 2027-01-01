@@ -16,11 +16,14 @@ const BAJADA = 7;
 // Entre los troncos de hermanos cuyas ramas se cruzan; a partir de MAX_TRONCOS se repiten.
 const TRONCO = 8, MAX_TRONCOS = 8;
 
-/** Recorta un texto para que quepa en un nodo, sin partir un emoji. */
-export function recortar(s, max = MAX_TEXTO) {
-  const c = [...s.replace(/\s+/g, ' ')];
-  return c.length > max ? c.slice(0, max - 1).join('') + '…' : c.join('');
+/** Deja un texto en `max` caracteres, sin partir un emoji ni tocar sus espacios. */
+export function acortar(s, max) {
+  const c = [...s];
+  return c.length > max ? c.slice(0, max - 1).join('') + '…' : s;
 }
+
+/** Como `acortar`, pero en una sola línea, para que quepa en un nodo. */
+export const recortar = (s, max = MAX_TEXTO) => acortar(s.replace(/\s+/g, ' '), max);
 
 /**
  * Aplana el AST en una lista y cuelga cada token del nodo más pequeño que lo abarca.
@@ -150,6 +153,25 @@ export function abiertosIniciales(modelo, {ancho, filas, todos = false}) {
     abiertos = nuevos;
   }
   return abiertos;
+}
+
+/** Dice si el código de un nodo ocupa más de una línea. */
+export function ocupaVariasLineas(n, tokens) {
+  return n.desde !== null && tokens[n.desde].linea < finDeToken(tokens[n.hasta]).linea;
+}
+
+/** Cajas abiertas al empezar: por niveles, hasta `max` elementos y `niveles` de hondo. */
+export function cajasIniciales(modelo, {max, niveles, todos = false}) {
+  const abiertas = new Set(), cola = [0];
+  let visibles = 1;
+  for (let i = 0; i < cola.length; i++) {
+    const n = modelo.nodos[cola[i]], hijos = hijosVisibles(modelo, n.id, todos);
+    if (!hijos.length || (n.id !== 0 && (visibles + hijos.length > max || n.nivel >= niveles))) continue;
+    abiertas.add(n.id);
+    visibles += hijos.length;
+    for (const h of hijos) if (modelo.nodos[h].hijos.length) cola.push(h);
+  }
+  return abiertas;
 }
 
 /** Grupos de hermanos cuyos rangos se cruzan, como a y b en `var a, b = 1, 2`. */
