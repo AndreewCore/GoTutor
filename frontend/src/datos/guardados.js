@@ -16,11 +16,12 @@ const ESPERA_NUBE = 20000;
  * cambia de cuenta, no toca los programas de la otra.
  *
  * confirmados: lo último que el almacén confirmó de cada programa.
- * fallidos:    programas cuyo último cambio no se pudo guardar; siguen en memoria.
- * lecturas:    lecturas en curso; cada una anota los cambios hechos mientras tanto.
+ * sucios:      id -> número de su último cambio sin confirmar, pendiente o fallido.
+ * fallidos:    de los anteriores, los que ya se intentaron guardar sin éxito.
+ * eliminados:  ids que se quitaron aquí; una lectura en curso no debe revivirlos.
  */
 const nuevaSesion = (almacen, uid) => ({
-  almacen, uid, lista:[], error:null, confirmados:new Map(), fallidos:new Set(), lecturas:new Set()
+  almacen, uid, lista:[], error:null, confirmados:new Map(), sucios:new Map(), fallidos:new Set(), eliminados:new Set()
 });
 
 let sesion = nuevaSesion(almacenLocal, null);
@@ -43,37 +44,27 @@ export function usarAlmacen(almacen, uid = null) {
 
 /** Carga los programas desde el almacén actual. Si falla, `errorDeCarga` dice por qué. */
 export function cargar() {
-  const s = sesion, rehacer = [];
-  s.lecturas.add(rehacer);
-  const leida = cola.then(async () => {
+  const s = sesion;
+  cola = cola.then(async () => {
     if (s !== sesion) return;
-    const leidos = await aTiempo(s.almacen.listar(s.uid));
-    const mios = new Map(s.lista.filter(p => s.fallidos.has(p.id)).map(p => [p.id, p]));
-    const antes = s.confirmados;
-    s.confirmados = new Map(leidos.map(p => [p.id, structuredClone(p)]));
-    // Lo que no se pudo guardar solo existe aquí. Conserva su base anterior para que
-    // el reintento no confunda un cambio hecho en otro dispositivo con uno propio.
-    for (const id of mios.keys()) antes.has(id) ? s.confirmados.set(id, antes.get(id)) : s.confirmados.delete(id);
-    s.fallidos = new Set(mios.keys());
-    const base = [...leidos.filter(p => !mios.has(p.id)), ...mios.values()];
-    s.lista = rehacer.reduce((lista, cambio) => cambio(lista), base);
+    const leidos = (await aTiempo(s.almacen.listar(s.uid))).filter(p => !s.eliminados.has(p.id));
+    // Un programa con cambios sin confirmar se queda como está, junto con su base: así
+    // el guardado nota si lo mismo cambió, o se eliminó, en otro dispositivo.
+    const mios = s.lista.filter(p => s.sucios.has(p.id));
+    const ajenos = leidos.filter(p => !s.sucios.has(p.id));
+    const bases = mios.filter(p => s.confirmados.has(p.id)).map(p => [p.id, s.confirmados.get(p.id)]);
+    s.confirmados = new Map([...ajenos.map(p => [p.id, structuredClone(p)]), ...bases]);
+    s.lista = [...ajenos, ...mios];
     s.error = null;
   }).catch(err => {
     console.error(err);
     s.error = mensajeNube(err);
-  }).finally(() => s.lecturas.delete(rehacer));
-  cola = leida;
-  return leida;
+  });
+  return cola;
 }
 
 /** Mensaje del último fallo al cargar, o null. Distingue "no hay programas" de "no se pudieron leer". */
 export const errorDeCarga = () => sesion.error;
-
-/** Cambia la copia en memoria. `cambio` recibe la lista y devuelve otra, sin alterar la anterior. */
-function enMemoria(cambio) {
-  sesion.lista = cambio(sesion.lista);
-  sesion.lecturas.forEach(rehacer => rehacer.push(cambio));
-}
 
 /**
  * Pone una escritura del programa `id` en la cola de la sesión actual.
@@ -95,8 +86,15 @@ function escribir(id, operacion) {
   return hecha;
 }
 
-/** Espera a que terminen las operaciones pendientes, hasta `ms` milisegundos. */
-export const sincronizado = (ms = 5000) => Promise.race([cola, new Promise(r => setTimeout(r, ms))]);
+/**
+ * Espera las operaciones pendientes, hasta `ms` milisegundos. Da true si todo lo
+ * que hay en memoria quedó guardado.
+ */
+export async function sincronizado(ms = 5000) {
+  const s = sesion;
+  await Promise.race([cola, new Promise(r => setTimeout(r, ms))]);
+  return !enCola && !s.sucios.size;
+}
 
 /** Indica si quedan cambios sin confirmar. */
 export const hayPendientes = () => enCola > 0;
@@ -118,10 +116,11 @@ export const buscar = id => sesion.lista.find(p => p.id === id);
  * reintento incluye lo que falló antes, y no se pisa lo que cambió en otro dispositivo.
  */
 function persistir(id) {
+  const cambio = (sesion.sucios.get(id) || 0) + 1;
+  sesion.sucios.set(id, cambio);
   return escribir(id, async s => {
-    // Se lee al llegar el turno: una recarga pudo traer campos más nuevos.
     const prog = structuredClone(s.lista.find(p => p.id === id));
-    if (!prog) return; // se eliminó mientras esperaba
+    if (!prog) return; // se eliminó aquí mientras esperaba
     const base = s.confirmados.get(id);
     if (!base) await s.almacen.guardar(prog, s.uid);
     else {
@@ -129,27 +128,33 @@ function persistir(id) {
       if (Object.keys(cambios).length) await s.almacen.actualizar(id, cambios, base, s.uid);
     }
     s.confirmados.set(id, prog);
+    if (s.sucios.get(id) === cambio) s.sucios.delete(id);
   });
 }
 
 /** Agrega un programa nuevo. La promesa dice si quedó guardado. */
 export function crear(prog) {
-  enMemoria(lista => [...lista, prog]);
+  sesion.lista = [...sesion.lista, prog];
   return persistir(prog.id);
 }
 
 /** Aplica `cambios` a un programa existente y lo persiste. La promesa dice si quedó guardado. */
 export async function actualizar(id, cambios) {
   if (!buscar(id)) return false;
-  enMemoria(lista => lista.map(p => p.id === id ? {...p, ...cambios} : p));
+  sesion.lista = sesion.lista.map(p => p.id === id ? {...p, ...cambios} : p);
   return persistir(id);
 }
 
-/** Elimina un programa. La promesa dice si quedó eliminado. */
-export function eliminar(id) {
-  enMemoria(lista => lista.filter(p => p.id !== id));
-  return escribir(id, async s => {
+/** Elimina un programa. La promesa dice si quedó eliminado; si no, vuelve a aparecer al recargar. */
+export async function eliminar(id) {
+  const s = sesion;
+  s.lista = s.lista.filter(p => p.id !== id);
+  s.sucios.delete(id);
+  s.eliminados.add(id);
+  const ok = await escribir(id, async () => {
     await s.almacen.eliminar(id, s.uid);
     s.confirmados.delete(id);
   });
+  if (!ok) { s.eliminados.delete(id); s.fallidos.delete(id); }
+  return ok;
 }

@@ -12,7 +12,7 @@ import {route} from './router.js';
 import {fileSelHTML} from './componentes.js';
 import {analizarNb, rerenderNb} from './vistas/cuaderno.js';
 import {alternarTutor, ejecutarAnalisis, refreshEditor, refreshResults} from './vistas/libre.js';
-import {$, cloneFiles, esc, fmtDate, lineCount, plural} from './util.js';
+import {$, cloneFiles, esc, fmtDate, lineCount, nuevoId, plural} from './util.js';
 
 const goLibre = () => { if (location.hash === '#libre') route(); else location.hash = '#libre'; };
 
@@ -61,18 +61,21 @@ function openSaveModal(after) {
     if (existing && !asCopy) {
       guardado = G.actualizar(existing.id, {name, files:cloneFiles(d.files), updated:now});
     } else {
-      const s = {id:'s-' + now.toString(36), name, files:cloneFiles(d.files), notes:'', created:now, updated:now};
+      const s = {id:nuevoId(), name, files:cloneFiles(d.files), notes:'', created:now, updated:now};
       guardado = G.crear(s);
       d.savedId = s.id;
       d.savedUid = G.cuenta();
     }
+    const enviado = JSON.stringify(d.files);
     d.dirty = false;
     persistDraft();
     // Si la nube lo rechaza, el borrador vuelve a contar como cambios sin guardar.
     guardado.then(ok => {
       if (!ok && st.draft === d) { d.dirty = true; persistDraft(); }
-      // `after` reemplaza el borrador: solo cuando lo anterior ya está a salvo.
-      if (ok && after) after();
+      if (!ok || !after) return;
+      // `after` reemplaza el borrador: lo que se escribió mientras se guardaba aún no está a salvo.
+      if (st.draft === d && JSON.stringify(d.files) === enviado) after();
+      else toast('El código cambió mientras se guardaba: no se reemplazó');
     });
     closeModal();
     renderBar();

@@ -3,6 +3,7 @@ import * as almacenFirestore from './almacen-firestore.js';
 import * as almacenLocal from './almacen-local.js';
 import {errorDeConflicto} from './conflicto.js';
 import {semilla} from './semilla.js';
+import {nuevoId} from '../util.js';
 
 /** Lo que el alumno escribió, para comparar con la muestra original. */
 const contenido = p => JSON.stringify([p.name, p.notes || '', p.files.map(f => [f.name, f.code])]);
@@ -20,11 +21,10 @@ export async function porPasar() {
  */
 export async function pasar(uid) {
   const programas = await porPasar();
-  const usados = new Set((await almacenFirestore.listar(uid)).map(p => p.id));
   const r = {pasados:0, fallidos:0, error:null, ids:new Map()};
-  for (const [i, p] of programas.entries()) {
+  for (const p of programas) {
     // Las muestras tienen el mismo id en todos los navegadores: sin uno nuevo se pisarían entre sí.
-    const id = usados.has(p.id) || !/^s-[a-z0-9-]{1,40}$/.test(p.id) ? `s-${Date.now().toString(36)}-${i}` : p.id;
+    const id = nuevoId();
     try {
       await almacenFirestore.guardar({...p, id, name:p.name.slice(0, 80)}, uid);
       // Otra pestaña pudo editarlo durante la subida: esa versión todavía no está en la nube.

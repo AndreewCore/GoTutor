@@ -156,7 +156,7 @@ test('un programa que la nube rechaza se queda en el navegador', async () => {
   const r = await migracion.pasar(ana);
   assert.deepEqual([r.pasados, r.fallidos], [1, 1]);
   assert.deepEqual((await migracion.porPasar()).map(p => p.id), ['s-grande']);
-  assert.deepEqual((await almacen.listar(ana)).map(p => p.id), ['s-uno']);
+  assert.deepEqual((await almacen.listar(ana)).map(p => p.name), ['Uno']);
 });
 
 test('actualizar no pisa lo que cambió en otro dispositivo', async () => {

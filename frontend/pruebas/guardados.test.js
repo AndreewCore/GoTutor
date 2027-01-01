@@ -87,6 +87,7 @@ test('una recarga con código nuevo no se deshace al guardar notas pendientes', 
   const lectura = G.cargar();
   await Promise.all([lectura, G.actualizar('s-1', {notes:'n'})]);
   assert.equal(a.datos.get('s-1').files[0].code, 'remoto');
+  await G.cargar();
   assert.equal(G.buscar('s-1').files[0].code, 'remoto');
 });
 
@@ -110,4 +111,48 @@ test('un fallo de lectura se distingue de una cuenta vacía', async () => {
 
 test('el orden de las claves no cuenta como cambio', () => {
   assert.deepEqual(diferencias({files:[{name:'a', code:'b'}]}, {files:[{code:'b', name:'a'}]}), {});
+});
+
+test('editar durante una recarga no tapa el cambio ajeno de las mismas notas', async () => {
+  a.datos.get('s-1').notes = 'de otro dispositivo';
+  const lectura = G.cargar();
+  assert.equal(await G.actualizar('s-1', {notes:'mías'}), false);
+  await lectura;
+  assert.equal(a.datos.get('s-1').notes, 'de otro dispositivo');
+  assert.equal(G.buscar('s-1').notes, 'mías');
+});
+
+test('guardar un programa que otro dispositivo eliminó es un fallo, aunque se recargue antes', async () => {
+  a.datos.delete('s-1');
+  const lectura = G.cargar();
+  assert.equal(await G.actualizar('s-1', {notes:'n'}), false);
+  await lectura;
+  assert.equal(G.buscar('s-1').notes, 'n');
+});
+
+test('sincronizado dice si todo quedó guardado', async () => {
+  assert.equal(await G.sincronizado(), true);
+  a.fallar = true;
+  G.actualizar('s-1', {notes:'n'});
+  assert.equal(await G.sincronizado(), false);
+  a.fallar = false;
+  G.actualizar('s-1', {notes:'n'});
+  assert.equal(await G.sincronizado(), true);
+  let seguir;
+  a.pausa = new Promise(r => { seguir = r; });
+  const lectura = G.cargar();
+  G.actualizar('s-1', {notes:'otra'});
+  assert.equal(await G.sincronizado(20), false);
+  seguir();
+  await lectura;
+  assert.equal(await G.sincronizado(), true);
+});
+
+test('si no se pudo eliminar, el programa vuelve al recargar', async () => {
+  a.fallar = true;
+  assert.equal(await G.eliminar('s-1'), false);
+  assert.deepEqual(G.todos(), []);
+  a.fallar = false;
+  await G.cargar();
+  assert.deepEqual(G.todos().map(p => p.id), ['s-1']);
 });

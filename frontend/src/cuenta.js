@@ -25,6 +25,8 @@ async function aplicar(u) {
   local.set(SESION_KEY, !!u);
   if ((u ? u.uid : null) === usuarioActual().uid) return;
   fijarUsuario(u);
+  // Un diálogo abierto hablaba de los programas de la sesión anterior.
+  closeModal();
   await (u ? G.usarAlmacen(almacenFirestore, u.uid) : G.usarAlmacen(almacenLocal));
   // En Documentación, route() solo se desplaza y no redibuja la barra.
   renderBar();
@@ -73,11 +75,23 @@ export async function entrar() {
   if ((await porPasar()).length) ofrecerPaso();
 }
 
-/** Cierra la sesión y vuelve a los guardados de este navegador. */
+/** Cierra la sesión; si hay cambios que no llegaron a la cuenta, primero pregunta. */
 export async function salir() {
+  // Después de salir, una escritura pendiente ya no tendría permiso.
+  if (await G.sincronizado()) return cerrar();
+  openModal({
+    title:'Hay cambios sin guardar',
+    body:'<p>Algunos cambios todavía no llegan a tu cuenta. Si cierras la sesión ahora, se perderán.</p>',
+    actions:[
+      {label:'Cerrar sesión y perderlos', cls:'danger', run:() => { closeModal(); cerrar(); }},
+      {label:'Seguir aquí', cls:'primary', submit:true, run:closeModal}
+    ]
+  });
+}
+
+/** Cierra la sesión y vuelve a los guardados de este navegador. */
+async function cerrar() {
   try {
-    // Después de salir, una escritura pendiente ya no tendría permiso.
-    await G.sincronizado();
     await cerrarSesionGoogle();
     await cambiarSesion(null);
   } catch (err) {
