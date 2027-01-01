@@ -156,7 +156,7 @@ test('un programa que la nube rechaza se queda en el navegador', async () => {
   const r = await migracion.pasar(ana);
   assert.deepEqual([r.pasados, r.fallidos], [1, 1]);
   assert.deepEqual((await migracion.porPasar()).map(p => p.id), ['s-grande']);
-  assert.deepEqual((await almacen.listar(ana)).map(p => p.id), ['s-uno']);
+  assert.deepEqual((await almacen.listar(ana)).map(p => p.name), ['Uno']);
 });
 
 test('actualizar no pisa lo que cambió en otro dispositivo', async () => {
@@ -177,9 +177,31 @@ test('actualizar no pisa lo que cambió en otro dispositivo', async () => {
 test('un programa editado en otra pestaña durante el paso no se borra del navegador', async () => {
   await navegador.guardar(programa());
   const paso = migracion.pasar(ana);
-  // listar() de la nube tarda al menos una petición: la edición ocurre antes de borrar.
-  await navegador.guardar(programa({notes:'edición tardía'}));
+  // Con el id ya reservado, la subida está en camino: la edición llega antes del borrado.
+  let reservado;
+  while (!reservado?.idNube) [reservado] = (await navegador.listar()).filter(p => p.id === 's-uno');
+  await navegador.guardar({...reservado, notes:'edición tardía'});
   const r = await paso;
   const quedan = await migracion.porPasar();
   assert.deepEqual([r.pasados, r.fallidos, quedan.map(p => p.notes)], [0, 1, ['edición tardía']]);
+});
+
+test('reintentar el paso no pisa lo que cambió en la nube desde el primer intento', async () => {
+  await navegador.guardar(programa());
+  const {idNube} = navegador.conIdNube('s-uno');
+  await almacen.crear(programa({id:idNube}), ana);
+  // Mismo contenido: el intento anterior ya lo había creado.
+  assert.equal(await almacen.crear(programa({id:idNube}), ana), true);
+  await almacen.actualizar(idNube, {notes:'editado en la nube'}, programa(), ana);
+  const r = await migracion.pasar(ana);
+  assert.deepEqual([r.pasados, r.fallidos], [1, 0]);
+  assert.deepEqual((await almacen.listar(ana)).map(p => p.notes).sort(), ['', 'editado en la nube']);
+});
+
+test('pasar dos veces a la vez, o reintentar, no crea duplicados', async () => {
+  await navegador.guardar(programa());
+  await navegador.guardar(programa({id:'s-dos', name:'Dos'}));
+  await Promise.all([migracion.pasar(ana), migracion.pasar(ana)]);
+  assert.deepEqual((await almacen.listar(ana)).map(p => p.name).sort(), ['Dos', 'Uno']);
+  assert.deepEqual(await migracion.porPasar(), []);
 });

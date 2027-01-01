@@ -12,6 +12,12 @@ export const plural = (n, s, p) => `${n} ${n === 1 ? s : p}`;
 /** Número de líneas visibles de un archivo (ignora el salto final). */
 export const lineCount = code => code.replace(/\n$/, '').split('\n').length;
 
+/**
+ * Id para un programa nuevo. La parte al azar evita que dos dispositivos elijan el
+ * mismo; firestore.rules exige este formato.
+ */
+export const nuevoId = () => `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
 /** Fecha corta en español, p. ej. "2 nov, 14:05". */
 export const fmtDate = ts => new Intl.DateTimeFormat('es', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}).format(ts);
 

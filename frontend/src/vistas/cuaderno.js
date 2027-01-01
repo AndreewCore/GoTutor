@@ -103,10 +103,13 @@ export function bindNotes() {
   const ta = $('#notes');
   if (!ta) return;
   const estado = $('#notestate');
+  const cuenta = G.cuenta();
   let t;
   /** Guarda lo escrito, si aún no se guardó. */
   const guardar = async () => {
     clearTimeout(t);
+    // La sesión pudo cambiar desde otra pestaña: estas notas son de la cuenta anterior.
+    if (G.cuenta() !== cuenta) return;
     const s = G.buscar(ta.dataset.id), notes = ta.value;
     if (!s || (s.notes === notes && !G.falloAlGuardar(s.id))) return;
     const ok = await G.actualizar(s.id, {notes});

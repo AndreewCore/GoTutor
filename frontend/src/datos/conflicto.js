@@ -12,6 +12,9 @@ const canonico = v => JSON.stringify(v, (_, x) =>
 export const diferencias = (nuevo, base) => Object.fromEntries(
   Object.entries(nuevo).filter(([campo, valor]) => canonico(valor) !== canonico(base[campo])));
 
+/** Indica si dos listas de archivos tienen los mismos nombres y el mismo código. */
+export const mismosArchivos = (a, b) => canonico(a) === canonico(b);
+
 /**
  * Lanza el error si alguno de los campos que se van a cambiar ya no vale lo que
  * valía en `base`. Otros campos pueden haber cambiado: no se pisan. La fecha no cuenta.
