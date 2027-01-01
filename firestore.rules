@@ -30,16 +30,20 @@ service cloud.firestore {
     }
 
     match /usuarios/{uid}/estado/eliminacion {
-      // `por` identifica la operación: solo una a la vez. Ella misma renueva la fecha
-      // mientras avanza. Tras cinco minutos sin hacerlo pierde la marca: solo puede
-      // tomarla otra operación, y una pestaña que despierta tarde ya no borra nada.
+      // `por` identifica la operación: solo una a la vez. Con `nueva` toma la marca,
+      // si está libre o lleva cinco minutos sin renovarse. Sin `nueva` la renueva, y
+      // solo si todavía es suya: los borrados van con una renovación, así que una
+      // pestaña que despierta tarde no puede borrar nada.
       allow get, delete: if esDueno(uid);
       allow create, update: if esDueno(uid)
-        && request.resource.data.keys().hasOnly(['desde', 'por'])
+        && request.resource.data.keys().hasOnly(['desde', 'por', 'nueva'])
         && request.resource.data.desde == request.time
         && request.resource.data.por is string && request.resource.data.por.size() <= 50
-        && (resource == null || (request.resource.data.por == resource.data.por)
-          == (request.time < resource.data.desde + duration.value(5, 'm')));
+        && (request.resource.data.nueva == true
+          ? resource == null || request.time > resource.data.desde + duration.value(5, 'm')
+          : request.resource.data.nueva == false && resource != null
+            && request.resource.data.por == resource.data.por
+            && request.time < resource.data.desde + duration.value(5, 'm'));
     }
 
     match /usuarios/{uid}/guardados/{id} {

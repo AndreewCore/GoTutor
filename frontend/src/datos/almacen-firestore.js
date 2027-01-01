@@ -76,7 +76,7 @@ const conMarca = escritura => escritura.catch(err => {
  */
 export async function cerrarCuenta(uid, operacion) {
   const {db, F} = await conectar();
-  await conMarca(F.setDoc(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion}));
+  await conMarca(F.setDoc(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion, nueva:true}));
 }
 
 /** Vuelve a aceptar programas, si fue `operacion` la que cerró la cuenta y no se pudo eliminar. */
@@ -100,8 +100,8 @@ export async function eliminarTodo(uid, operacion) {
     const {docs} = await F.getDocs(programas);
     const lote = F.writeBatch(db);
     // En el mismo lote, que es todo o nada: si esta pestaña estuvo suspendida y perdió
-    // la marca, no borra nada. Con `update`, también falla si la cuenta se reabrió.
-    lote.update(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion});
+    // la marca, no borra nada. Las reglas no dejan tomarla de nuevo con `nueva:false`.
+    lote.update(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion, nueva:false});
     docs.forEach(d => lote.delete(d.ref));
     await conMarca(lote.commit());
     if (!docs.length) return;

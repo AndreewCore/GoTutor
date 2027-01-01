@@ -212,7 +212,7 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   const uid = await entrar('carla');
   for (const id of ['s-uno', 's-dos', 's-tres']) await almacen.guardar(programa({id}), uid);
   await assert.rejects(almacen.eliminarTodo(beto, 'op-0'));
-  await rechaza(escribir(`usuarios/${beto}/estado/eliminacion`, {desde:conexion.F.serverTimestamp(), por:'op-0'}), 'cerrar otra cuenta');
+  await rechaza(escribir(`usuarios/${beto}/estado/eliminacion`, {desde:conexion.F.serverTimestamp(), por:'op-0', nueva:true}), 'cerrar otra cuenta');
   await almacen.cerrarCuenta(uid, 'op-1');
   await almacen.eliminarTodo(uid, 'op-1');
   assert.deepEqual(await almacen.listar(uid), []);
@@ -227,8 +227,7 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   // Una pestaña que despierta con la cuenta ya reabierta no borra lo nuevo.
   await assert.rejects(almacen.eliminarTodo(uid, 'op-1'), /ya se está eliminando/);
   assert.equal((await almacen.listar(uid)).length, 1);
-  await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0), por:'x'}), 'una fecha inventada');
-  await almacen.cerrarCuenta(uid, 'op-3');
+  await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0), por:'x', nueva:true}), 'una fecha inventada');
   await almacen.cerrarCuenta(uid, 'op-3');
   // Quien perdió la operación no sigue borrando.
   await assert.rejects(almacen.eliminarTodo(uid, 'op-1'), /ya se está eliminando/);
@@ -260,13 +259,21 @@ test('la marca de eliminación vence: a los 5 minutos cambia de operación y a l
   await almacen.guardar(programa(), uid);
   await marcaDeHace(4, uid, 'vieja');
   await assert.rejects(almacen.cerrarCuenta(uid, 'nueva'), /ya se está eliminando/);
-  await almacen.cerrarCuenta(uid, 'vieja');
   for (const minutos of [6, 119, 121]) {
     await marcaDeHace(minutos, uid, 'vieja');
     await assert.rejects(almacen.eliminarTodo(uid, 'vieja'), /ya se está eliminando/, `${minutos} min`);
     assert.equal((await almacen.listar(uid)).length, 1);
   }
   await almacen.guardar(programa({notes:'tras dos horas'}), uid);
+  // A se suspende, B toma la marca y también se interrumpe: el lote viejo de A no entra.
+  await assert.rejects(almacen.eliminarTodo(uid, 'de-A'), /ya se está eliminando/);
+  assert.equal((await almacen.listar(uid))[0].notes, 'tras dos horas');
+  // Con 4 minutos, su dueña sí continúa.
+  await marcaDeHace(4, uid, 'vieja');
+  await almacen.eliminarTodo(uid, 'vieja');
+  assert.deepEqual(await almacen.listar(uid), []);
+  await almacen.reabrirCuenta(uid, 'vieja');
+  await almacen.guardar(programa(), uid);
   await marcaDeHace(119, uid, 'vieja');
   await rechaza(almacen.guardar(programa(), uid), 'antes de dos horas');
   await almacen.cerrarCuenta(uid, 'nueva');
