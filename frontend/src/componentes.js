@@ -153,7 +153,7 @@ export const tutorCompact = ph => `<div class="tutor compact"><h3>${TUTOR[ph].ti
  */
 export function fileSelHTML(files, active, scope) {
   const f = files[active];
-  if (files.length < 2) return `<span class="file">${esc(f.name)}</span>`;
+  if (files.length < 2) return `<span class="file"><span class="nom">${esc(f.name)}</span></span>`;
   const open = ui.fsel === scope;
   const items = files.map((x, i) => `<li>
       <button type="button" class="fpick" role="option" aria-selected="${i === active}" data-act="${scope}-pick" data-i="${i}">
@@ -161,7 +161,7 @@ export function fileSelHTML(files, active, scope) {
       ${scope === 'ed' ? `<button type="button" class="frm" data-act="ed-remove" data-i="${i}" aria-label="Quitar ${esc(x.name)}" title="Quitar archivo">×</button>` : ''}
     </li>`).join('');
   return `<div class="fsel">
-    <button type="button" class="file fbtn" data-act="${scope}-menu" aria-haspopup="listbox" aria-expanded="${open}">${esc(f.name)}<span class="car">▾</span></button>
+    <button type="button" class="file fbtn" data-act="${scope}-menu" aria-haspopup="listbox" aria-expanded="${open}"><span class="nom">${esc(f.name)}</span><span class="car">▾</span></button>
     ${open ? `<ul class="fmenu" role="listbox" aria-label="Archivos">${items}
       ${scope === 'ed' ? '<li class="hint">Arrastra archivos .go al editor para agregar más.</li>' : ''}</ul>` : ''}
   </div>`;

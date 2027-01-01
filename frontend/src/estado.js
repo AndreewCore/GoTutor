@@ -35,8 +35,9 @@ export const st = {
   nb: null
 };
 
+// arbolAmplio: el árbol ocupa todo Análisis libre. tutorOculto: la explicación de la fase está plegada.
 // fsel: qué desplegable de archivos está abierto ('ed' en el editor, 'nb' en el Cuaderno o null).
-export const ui = {view:'libre', param:null, step:'lex', menu:false, renaming:false, fsel:null, nbFile:0};
+export const ui = {view:'libre', param:null, step:'lex', menu:false, renaming:false, fsel:null, nbFile:0, arbolAmplio:false, tutorOculto:false};
 
 /** Persiste el borrador en este navegador (no va a la nube: es el área de trabajo). */
 export const persistDraft = () => local.set(DRAFT_KEY, st.draft);

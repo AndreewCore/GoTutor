@@ -37,11 +37,12 @@ function tutorPanelHTML(data) {
   const idx = PHASES.findIndex(p => p.id === ui.step);
   const prev = PHASES[idx - 1], next = PHASES[idx + 1];
   const errs = data ? errorsHTML(data, ui.step) : '';
-  return `<div class="ph"><h2 class="pt">Qué pasa en esta fase</h2></div>
+  if (ui.tutorOculto) return `<button type="button" class="tira" data-act="tutor" aria-expanded="false" aria-label="Mostrar qué pasa en esta fase" title="Mostrar qué pasa en esta fase"><span>Qué pasa en esta fase</span></button>`;
+  return `<div class="ph"><h2 class="pt">Qué pasa en esta fase</h2><button type="button" class="btn ghost sm" data-act="tutor" aria-expanded="true">Ocultar</button></div>
     <div class="pb">${tutorHTML(data, ui.step)}${errs ? `<h3 class="sec-title">Errores de la fase</h3>${errs}` : ''}</div>
     <div class="navrow">
-      ${prev ? `<button class="btn sm" data-step="${prev.id}">Volver a ${prev.name.toLowerCase()}</button>` : '<span></span>'}
-      ${next ? `<button class="btn sm" data-step="${next.id}">Seguir con ${next.name.toLowerCase()}</button>` : ''}
+      ${prev ? `<button class="btn sm" data-step="${prev.id}" aria-label="Volver a ${prev.name.toLowerCase()}">‹ ${prev.name}</button>` : '<span></span>'}
+      ${next ? `<button class="btn sm" data-step="${next.id}" aria-label="Seguir con ${next.name.toLowerCase()}">${next.name} ›</button>` : ''}
     </div>`;
 }
 
@@ -60,7 +61,7 @@ export function viewLibre() {
   const src = s ? s.name : e ? e.name : 'Borrador';
   return `<div class="libre">
     <ol class="stepper" id="stepper">${stepperHTML(data)}</ol>
-    <div class="l2-body">
+    <div class="l2-body${ui.arbolAmplio ? ' amplio' : ''}${ui.tutorOculto ? ' sin-tutor' : ''}">
       <section class="panel ed-panel" id="edpanel">
         <div class="drop" aria-hidden="true">Suelta tus archivos .go aquí</div>
         <div class="ph">
@@ -105,6 +106,14 @@ export function refreshResults() {
   btn.disabled = st.analizando;
   btn.innerHTML = analyzeBtn();
   montarArbol(data, activeFile().code, activeFile().name);
+}
+
+/** Pliega o muestra la explicación de la fase; los otros paneles usan su espacio. */
+export function alternarTutor() {
+  ui.tutorOculto = !ui.tutorOculto;
+  $('.l2-body').classList.toggle('sin-tutor', ui.tutorOculto);
+  $('#tutorp').innerHTML = tutorPanelHTML(resultadoVigente());
+  $('#tutorp [data-act="tutor"]').focus();
 }
 
 /** Conecta el textarea con el estado del borrador. */
