@@ -60,11 +60,24 @@ export async function eliminar(id, uid) {
   await F.deleteDoc(F.doc(db, 'usuarios', uid, 'guardados', id));
 }
 
-/** Elimina todos los programas del usuario `uid`. */
+/** Marca que hace que las reglas rechacen programas nuevos mientras se elimina la cuenta. */
+const marca = (F, db, uid) => F.doc(db, 'usuarios', uid, 'estado', 'eliminacion');
+
+/** Vuelve a permitir que la cuenta guarde, si al final no se pudo eliminar. */
+export async function reabrir(uid) {
+  const {db, F} = await conectar();
+  await F.deleteDoc(marca(F, db, uid));
+}
+
+/**
+ * Elimina todos los programas del usuario `uid` y no deja guardar más: otra
+ * pestaña puede tener escrituras pendientes, y su sesión dura hasta una hora.
+ */
 export async function eliminarTodo(uid) {
   const {db, F} = await conectar();
+  await F.setDoc(marca(F, db, uid), {desde:F.serverTimestamp()});
   const programas = F.query(F.collection(db, 'usuarios', uid, 'guardados'), F.limit(MAX_LOTE));
-  // Por lotes, y hasta leer vacío: otra pestaña pudo guardar algo mientras tanto.
+  // Un lote admite hasta MAX_LOTE: se repite hasta leer vacío.
   for (;;) {
     const {docs} = await F.getDocs(programas);
     if (!docs.length) return;

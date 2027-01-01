@@ -153,6 +153,8 @@ export async function descargarDatos() {
   try {
     const completo = await G.sincronizado();
     const [cuenta, programas] = await Promise.all([datosDeCuenta(), almacenFirestore.listar(uid)]);
+    // La sesión pudo cambiar durante la lectura, y la descarga quedaría a la vista de otra persona.
+    if (usuarioActual().uid !== uid) { toast('La sesión cambió: no se descargó nada'); return; }
     const fecha = new Date().toISOString();
     descargar(`gotutor-datos-${fecha.slice(0, 10)}.json`, JSON.stringify({exportado:fecha, cuenta, programas}, null, 2), 'application/json');
     if (!completo) toast('La descarga no incluye los cambios que aún no se guardan en tu cuenta');
@@ -163,10 +165,10 @@ export async function descargarDatos() {
 
 /** Explica qué se borra y pide confirmación para eliminar la cuenta. */
 export function ofrecerEliminar() {
-  const {uid} = usuarioActual(), n = G.todos().length;
+  const {uid} = usuarioActual();
   openModal({
     title:'Eliminar tu cuenta',
-    body:`<p>Se borrarán de la nube ${n === 1 ? 'tu programa' : `tus ${n} programas`}, con sus notas, y tu cuenta de GoTutor. No se puede deshacer. Tu cuenta de Google no cambia.</p>
+    body:`<p>Se borrarán de la nube todos tus programas, con sus notas, y tu cuenta de GoTutor. No se puede deshacer. Tu cuenta de Google no cambia.</p>
       <p>Google te pedirá confirmar que eres tú. El borrador de Análisis libre se queda en este navegador.</p>`,
     actions:[
       {label:'Cancelar', cls:'ghost', run:closeModal},
@@ -179,19 +181,22 @@ export function ofrecerEliminar() {
 /** Elimina los programas y después la cuenta `uid`: al revés, ya no habría permiso para borrarlos. */
 async function eliminarCuenta(uid) {
   if (uid !== usuarioActual().uid) return;
-  let vacia = false;
+  let mensaje = 'Tu cuenta no se eliminó';
   try {
-    await confirmarIdentidad();
+    const usuario = await confirmarIdentidad();
     toast('Eliminando tu cuenta…');
-    // Una escritura que llegara después volvería a crear un programa.
-    await G.sincronizado();
-    await almacenFirestore.eliminarTodo(uid);
-    vacia = true;
-    await eliminarUsuario();
+    try {
+      await almacenFirestore.eliminarTodo(uid);
+      mensaje = 'Tus programas se eliminaron, pero la cuenta no';
+      await eliminarUsuario(usuario);
+    } catch (err) {
+      await almacenFirestore.reabrir(uid).catch(console.error);
+      throw err;
+    }
   } catch (err) {
     if (esCancelacion(err)) return;
     await recargar();
-    toast(vacia ? `Tus programas se eliminaron, pero la cuenta no: ${mensajeNube(err)}` : mensajeNube(err), 'Sesión');
+    toast(`${mensaje}: ${mensajeNube(err)}`, 'Sesión');
     return;
   }
   await cambiarSesion(null);

@@ -215,9 +215,17 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   await almacen.eliminarTodo(uid);
   assert.deepEqual(await almacen.listar(uid), []);
   assert.equal((await nube.datosDeCuenta()).correo, 'carla@example.com');
-  await nube.eliminarUsuario();
-  assert.equal(conexion.auth.currentUser, null);
-  assert.notEqual(await entrar('carla'), uid, 'al volver a entrar, la cuenta es otra');
+  await rechaza(almacen.guardar(programa(), uid), 'guardar durante la eliminación');
+  await almacen.reabrir(uid);
+  await almacen.guardar(programa(), uid);
+  await almacen.eliminarTodo(uid);
+  await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0)}), 'una fecha inventada');
+  const carla = conexion.auth.currentUser;
+  // Otra pestaña entra con Beto antes de terminar: se elimina a Carla, no a él.
   await entrar('beto');
+  await rechaza(almacen.reabrir(uid), 'la marca de otra cuenta');
+  await nube.eliminarUsuario(carla);
+  assert.notEqual(await entrar('carla'), uid, 'al volver a entrar, la cuenta es otra');
+  assert.equal(await entrar('beto'), beto);
   assert.deepEqual((await almacen.listar(beto)).map(p => p.name), ['De Beto']);
 });

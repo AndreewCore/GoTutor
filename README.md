@@ -496,7 +496,8 @@ El borrador de Análisis libre siempre se queda en el navegador.
 Desde el menú del perfil se pueden descargar los datos en un JSON y eliminar la
 cuenta. Firebase exige volver a confirmar la identidad; después se borran los
 programas y, al final, la cuenta, porque sin ella ya no habría permiso para lo
-primero. El [aviso de privacidad](frontend/src/vistas/privacidad.js) está en
+primero. Mientras tanto, la marca `usuarios/{uid}/estado/eliminacion` hace que las
+reglas rechacen lo que guarde otra pestaña o dispositivo. El [aviso de privacidad](frontend/src/vistas/privacidad.js) está en
 `#privacidad`: si cambia qué se guarda o adónde se envía, hay que actualizarlo.
 
 Con sesión, cada análisis lleva el token de Firebase en `Authorization: Bearer`.

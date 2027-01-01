@@ -76,16 +76,19 @@ export async function datosDeCuenta() {
   };
 }
 
-/** Vuelve a pedir la cuenta de Google. Firebase lo exige antes de eliminarla. */
+/** Vuelve a pedir la cuenta de Google, que Firebase exige antes de eliminarla. Devuelve su usuario. */
 export async function confirmarIdentidad() {
   const {auth, A} = await conectar();
-  await A.reauthenticateWithPopup(auth.currentUser, new A.GoogleAuthProvider());
+  return (await A.reauthenticateWithPopup(auth.currentUser, new A.GoogleAuthProvider())).user;
 }
 
-/** Elimina la cuenta de Firebase y cierra la sesión. Sus programas se borran aparte y antes. */
-export async function eliminarUsuario() {
-  const {auth, A} = await conectar();
-  await A.deleteUser(auth.currentUser);
+/**
+ * Elimina la cuenta `usuario` y cierra la sesión. Sus programas se borran aparte y
+ * antes. No se usa la sesión actual: otra pestaña pudo entrar con otra cuenta.
+ */
+export async function eliminarUsuario(usuario) {
+  const {A} = await conectar();
+  await A.deleteUser(usuario);
 }
 
 /**
