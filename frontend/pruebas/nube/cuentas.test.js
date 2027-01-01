@@ -229,3 +229,34 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   assert.equal(await entrar('beto'), beto);
   assert.deepEqual((await almacen.listar(beto)).map(p => p.name), ['De Beto']);
 });
+
+/** Analiza como Ana con una API falsa que responde `estados` en orden. Da los tokens que se enviaron. */
+async function analizarCon(estados, {invitado = false, renovable = true} = {}) {
+  const auth = await vite.ssrLoadModule('/src/auth.js'), api = await vite.ssrLoadModule('/src/api.js');
+  const usuario = conexion.auth.currentUser, real = globalThis.fetch, enviados = [];
+  auth.fijarUsuario(invitado ? null : usuario);
+  usuario.getIdToken = async renovar => {
+    if (renovar && !renovable) throw new Error('sin red');
+    return renovar ? 'nuevo' : 'viejo';
+  };
+  globalThis.fetch = async (_, {headers}) => {
+    enviados.push(headers.Authorization);
+    const status = estados.shift();
+    return new Response(JSON.stringify(status === 200 ? {ok:true} : {error:'Tu sesión venció.'}), {status});
+  };
+  try {
+    return {enviados, error:await api.analizar('', 'main.go').then(() => null, err => err.message)};
+  } finally {
+    globalThis.fetch = real;
+    delete usuario.getIdToken;
+  }
+}
+
+test('el análisis lleva el token, y un 401 se reintenta una sola vez con uno nuevo', async () => {
+  assert.deepEqual(await analizarCon([200], {invitado:true}), {enviados:[undefined], error:null});
+  assert.deepEqual(await analizarCon([200]), {enviados:['Bearer viejo'], error:null});
+  assert.deepEqual(await analizarCon([401, 200]), {enviados:['Bearer viejo', 'Bearer nuevo'], error:null});
+  assert.deepEqual(await analizarCon([401, 401]), {enviados:['Bearer viejo', 'Bearer nuevo'], error:'Tu sesión venció.'});
+  // Sin token nuevo, repetir como invitado ocultaría que la sesión ya no sirve.
+  assert.deepEqual(await analizarCon([401, 200], {renovable:false}), {enviados:['Bearer viejo'], error:'Tu sesión venció.'});
+});
