@@ -1,21 +1,27 @@
 /**
- * Árbol interactivo de la fase sintáctica: SVG con zoom y ramas plegables,
+ * Árbol interactivo de la fase sintáctica: SVG de izquierda a derecha con zoom y ramas plegables,
  * lista accesible, enlace con el código y construcción paso a paso.
  *
  * Solo hay un árbol en pantalla a la vez, así que el estado es del módulo.
  */
 import * as local from '../datos/local.js';
 import {categoriasPorPosicion} from '../resaltado.js';
+import {ui} from '../estado.js';
 import {$, esc} from '../util.js';
 import {nodoSVG, ramasSVG, svgCompleto} from './dibujo.js';
 import {apagar, iluminar, revelar, revelarIluminado} from './enlace.js';
-import {ALTO, NIVEL, abiertosIniciales, ancestros, construccion, crearModelo, distribuir, recortar, recorrer, textoDe, tokenEn} from './modelo.js';
+import {ALTO, FILA, abiertosIniciales, ancestros, construccion, crearModelo, distribuir, recortar, recorrer, textoDe, tokenEn} from './modelo.js';
 
 const CLAVE_MODO = 'gotutor.arbol.modo';
+const CLAVE_TOKENS = 'gotutor.arbol.tokens';
 const ZOOM_MIN = .25, ZOOM_MAX = 2.5;
-const MARGEN = 20;
-// Alto que ocupan los botones de zoom, encima del dibujo: un nodo no debe quedar debajo.
-const PIE = 56;
+const MARGEN = 12;
+
+const ICONO = {
+  ampliar:'M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6',
+  anterior:'M15 5l-7 7 7 7',
+  siguiente:'M9 5l7 7-7 7'
+};
 
 // Selección, ramas abiertas y encuadre de cada resultado: se conservan al cambiar de fase.
 const estados = new WeakMap();
@@ -25,14 +31,17 @@ let v = null;
 
 const limitar = (x, a, b) => Math.min(Math.max(x, a), b);
 const botonHTML = (accion, texto, extra = '') => `<button type="button" class="btn sm" data-ar="${accion}" ${extra}>${texto}</button>`;
+const iconoHTML = k => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONO[k]}"/></svg>`;
 const nodo = id => v.e.modelo.nodos[id];
+/** Nombre de un nodo para la explicación y el lector de pantalla. */
 const nombre = n => `${n.tipo}${n.dato ? ` ${recortar(n.dato, 40)}` : ''}`;
 
 /** Estado guardado de un resultado; el modelo se calcula una sola vez. */
 function estadoDe(data) {
   if (!estados.has(data)) {
     const modelo = crearModelo(data.ast, data.tokens);
-    estados.set(data, {modelo, abiertos:abiertosIniciales(modelo), sel:null, activo:0, encuadre:null, pasos:null, pendiente:false});
+    // `abiertos` se decide al dibujar, con el tamaño del panel; `tocado` avisa de que el alumno ya movió el árbol.
+    estados.set(data, {modelo, abiertos:null, todos:local.get(CLAVE_TOKENS, '') === 'todos', tocado:false, sel:null, activo:0, encuadre:null, pasos:null, pendiente:false});
   }
   return estados.get(data);
 }
@@ -61,6 +70,7 @@ export function montarArbol(data, code, archivo = 'main.go') {
 export function desmontarArbol() {
   if (!v) return;
   detener();
+  cerrarMenu();
   v.observador?.disconnect();
   apagar('sel');
   apagar('hl');
@@ -80,75 +90,117 @@ const modo = () => local.get(CLAVE_MODO, 'svg') === 'lista' ? 'lista' : 'svg';
 /** Dibuja los controles y el árbol (o la lista) dentro de su panel. */
 function armar() {
   detener();
+  cerrarMenu();
   v.observador?.disconnect();
   v.arrastro = false;
-  const {pasos} = v.e;
+  const {e} = v, {pasos} = e;
   const lista = modo() === 'lista';
   const conmutador = `<div class="conmutador" role="group" aria-label="Forma de ver el árbol">
     ${botonHTML('svg', 'Dibujo', `aria-pressed="${!lista}"`)}${botonHTML('lista', 'Lista', `aria-pressed="${lista}"`)}</div>`;
+  // En el Cuaderno cada panel ya usa todo el ancho de la página.
+  const ampliar = $('.l2-body') ? botonHTML('ampliar', iconoHTML('ampliar'), `aria-pressed="${ui.arbolAmplio}" aria-label="Ampliar el árbol" title="Ampliar el árbol"`) : '';
   if (lista) {
     v.lienzo = v.camara = null;
-    v.raiz.innerHTML = `<div class="ar-barra">${conmutador}</div><p class="ar-info"></p><div class="ast">${listaHTML()}</div>`;
+    v.raiz.innerHTML = `<div class="ar-barra">${conmutador}<span class="hueco"></span>${ampliar}</div><div class="ast">${listaHTML()}</div><p class="ar-info"></p>`;
     marcarLista();
     informar();
     return;
   }
   const zoom = `<div class="ar-zoom">${botonHTML('menos', '−', 'aria-label="Alejar"')}${botonHTML('mas', '+', 'aria-label="Acercar"')}${botonHTML('ajustar', 'Ajustar')}</div>`;
   const barra = pasos
-    ? `${botonHTML('anterior', 'Anterior')}${botonHTML('reproducir', 'Reproducir')}${botonHTML('siguiente', 'Siguiente')}${botonHTML('terminar', 'Terminar')}
-       <input type="range" class="paso" min="0" max="${pasos.orden.length - 1}" value="${pasos.i}" aria-label="Paso de la construcción">`
-    : `${conmutador}${botonHTML('abrir', 'Abrir todo')}${botonHTML('resumir', 'Resumir')}${botonHTML('construir', 'Construir paso a paso')}${botonHTML('exportar', 'Exportar SVG')}`;
-  v.raiz.innerHTML = `<div class="ar-barra">${barra}</div><p class="ar-info"></p>
-    <div class="ar-marco"><svg class="ar-lienzo" role="tree" tabindex="0" aria-orientation="horizontal" aria-label="Árbol sintáctico. Flechas para moverte, Intro para plegar o abrir."><g class="ar-camara"></g></svg>${zoom}</div>`;
+    ? `${botonHTML('anterior', iconoHTML('anterior'), 'aria-label="Paso anterior"')}${botonHTML('reproducir', 'Reproducir')}${botonHTML('siguiente', iconoHTML('siguiente'), 'aria-label="Paso siguiente"')}
+       <input type="range" class="paso" min="0" max="${pasos.orden.length - 1}" value="${pasos.i}" aria-label="Paso de la construcción">${botonHTML('terminar', 'Terminar')}`
+    : `${conmutador}${botonHTML('construir', '<span>Construir<span class="largo"> paso a paso</span></span>')}<span class="hueco"></span>${ampliar}
+       <div class="ar-mas">${botonHTML('menu', 'Más', 'aria-expanded="false"')}</div>`;
+  v.raiz.innerHTML = `<div class="ar-barra">${barra}</div>
+    <div class="ar-marco"><svg class="ar-lienzo" role="tree" tabindex="0" aria-orientation="vertical" aria-label="Árbol sintáctico. Flechas para moverte, Intro para plegar o abrir."><g class="ar-camara"></g></svg>
+      <div class="ar-pie"><p class="ar-info"></p>${zoom}</div></div>`;
   v.lienzo = $('.ar-lienzo', v.raiz);
   v.camara = $('.ar-camara', v.raiz);
+  v.pie = $('.ar-pie', v.raiz);
   v.colores = categoriasPorPosicion(v.code);
-  conectarLienzo();
-  if (!pasos) destapar(v.e.activo);
-  redistribuir();
   v.zona = null;
-  if (v.e.encuadre) encuadrar(v.e.encuadre); else encuadrarInicio();
+  conectarLienzo();
+  informar();
+  if (!e.abiertos) abrirInicial();
+  if (!pasos) destapar(e.activo);
+  redistribuir();
+  if (e.encuadre) encuadrar(e.encuadre); else encuadrarInicio();
   if (pasos) seguirPaso();
   // Lo elegido en la tabla o en la lista aún no se ha mostrado en el dibujo.
-  else if (v.e.pendiente) mostrarNodo(v.e.activo);
-  v.e.pendiente = false;
+  else if (e.pendiente) mostrarNodo(e.activo);
+  e.pendiente = false;
   dibujar();
-  informar();
-  v.observador = new ResizeObserver(() => { if (v?.lienzo) encuadrar(v.e.encuadre); });
+  v.observador = new ResizeObserver(alCambiarTamano);
   v.observador.observe(v.lienzo);
 }
 
-/** Abre las ramas que esconden un nodo; devuelve si hubo que abrir alguna. */
+/** Adapta el árbol al nuevo tamaño del panel; si el alumno aún no lo movió, lo vuelve a abrir a medida. */
+function alCambiarTamano() {
+  const {e} = v, {w, h} = tamano();
+  // El observador avisa también al empezar, con el tamaño que ya se usó.
+  if (v.medido?.w === w && v.medido.h === h) return;
+  v.medido = {w, h};
+  medirPie();
+  if (e.tocado || e.pasos) return encuadrar(e.encuadre);
+  abrirInicial();
+  destapar(e.activo);
+  redistribuir();
+  encuadrarInicio();
+  mostrarNodo(e.activo);
+  dibujar();
+}
+
+/** Abre las ramas que caben en el panel con la letra a tamaño normal. */
+function abrirInicial() {
+  const {w, h} = v.medido = tamano();
+  const filas = Math.max(8, Math.floor((h - MARGEN - v.altoPie) / FILA));
+  v.e.abiertos = abiertosIniciales(v.e.modelo, {ancho:w - 2 * MARGEN, filas, todos:v.e.todos});
+}
+
+/** Deja a la vista un nodo: abre las ramas que lo esconden. Devuelve si algo cambió. */
 function destapar(id) {
-  const {modelo, abiertos} = v.e;
-  const tapan = ancestros(modelo, id).filter(a => !abiertos.has(a));
-  tapan.forEach(a => abiertos.add(a));
-  return tapan.length > 0;
+  const {e} = v;
+  const tapan = ancestros(e.modelo, id).filter(a => !e.abiertos.has(a));
+  tapan.forEach(a => e.abiertos.add(a));
+  const oculto = nodo(id).auto && !e.todos;
+  if (oculto) e.todos = true;
+  return tapan.length > 0 || oculto;
 }
 
 /** Recalcula las posiciones tras plegar, abrir o entrar en la construcción. */
 function redistribuir() {
-  const {modelo, abiertos, pasos} = v.e;
-  v.dis = pasos ? distribuir(modelo, () => true, pasos.raiz) : distribuir(modelo, id => abiertos.has(id));
+  const {modelo, abiertos, pasos, todos} = v.e;
+  v.dis = pasos ? distribuir(modelo, () => true, pasos.raiz, todos) : distribuir(modelo, id => abiertos.has(id), 0, todos);
+  v.zona = null;
 }
 
 /* ---------- Encuadre: desplazamiento y zoom ---------- */
 
 const tamano = () => ({w:v.lienzo.clientWidth || 1, h:v.lienzo.clientHeight || 1});
 
+/** Mide la franja de la explicación y el zoom: va encima del dibujo y ningún nodo debe quedar debajo. */
+const medirPie = () => { v.altoPie = v.pie.offsetHeight + 12; };
+
 /** Aplica un encuadre sin dejar que el árbol salga de la vista; devuelve si algo se movió. */
 function encuadrar({x, y, k}) {
-  const {w, h} = tamano(), antes = v.e.encuadre;
+  const {w, h} = tamano(), antes = v.e.encuadre, {ancho, anchoTipos, alto} = v.dis;
+  const entra = a => a * k + 2 * MARGEN <= w + 1;
+  // Si lo único que no cabe es la columna de tipos, se quita antes que cortarla.
+  const tipos = entra(anchoTipos) || !entra(ancho);
   const dentro = (p, lado, contenido, fin) => {
     const otro = lado - fin - contenido * k;
-    return limitar(p, Math.min(MARGEN, otro), Math.max(MARGEN, otro));
+    return limitar(p, Math.min(MARGEN, otro), MARGEN);
   };
-  const e = {x:dentro(x, w, v.dis.ancho, MARGEN), y:dentro(y, h, v.dis.alto, PIE), k};
+  const e = {x:dentro(x, w, tipos ? anchoTipos : ancho, MARGEN), y:dentro(y, h, alto, v.altoPie), k};
   v.e.encuadre = e;
   v.camara.setAttribute('transform', `translate(${e.x} ${e.y}) scale(${k})`);
   // Se dibuja solo la zona visible y un borde: así un árbol enorme se mueve sin trabarse.
   const z = v.zona;
-  if (!z || z.k !== k || -e.x / k < z.x0 || (w - e.x) / k > z.x1 || -e.y / k < z.y0 || (h - e.y) / k > z.y1) dibujar();
+  if (!z || z.k !== k || v.tipos !== tipos || -e.x / k < z.x0 || (w - e.x) / k > z.x1 || -e.y / k < z.y0 || (h - e.y) / k > z.y1) {
+    v.tipos = tipos;
+    dibujar();
+  }
   return !antes || Math.abs(antes.x - e.x) > .5 || Math.abs(antes.y - e.y) > .5 || antes.k !== k;
 }
 
@@ -156,6 +208,7 @@ function encuadrar({x, y, k}) {
 function acercar(factor, px, py) {
   const {w, h} = tamano(), {x, y, k} = v.e.encuadre;
   const cx = px ?? w / 2, cy = py ?? h / 2;
+  v.e.tocado = true;
   const nuevo = limitar(k * factor, ZOOM_MIN, ZOOM_MAX);
   encuadrar({x:cx - (cx - x) * nuevo / k, y:cy - (cy - y) * nuevo / k, k:nuevo});
 }
@@ -163,27 +216,23 @@ function acercar(factor, px, py) {
 /** Encaja el árbol entero, o lo que quepa con el zoom mínimo. */
 function ajustar() {
   const {w, h} = tamano();
-  const k = limitar(Math.min((w - 2 * MARGEN) / v.dis.ancho, (h - MARGEN - PIE) / v.dis.alto), ZOOM_MIN, 1);
-  encuadrar({x:(w - v.dis.ancho * k) / 2, y:MARGEN, k});
+  const k = Math.min((w - 2 * MARGEN) / v.dis.ancho, (h - MARGEN - v.altoPie) / v.dis.alto);
+  encuadrar({x:MARGEN, y:MARGEN, k:limitar(k, ZOOM_MIN, 1)});
 }
 
-/** Primer encuadre: entero si se puede leer; si no, la raíz arriba al centro. */
-function encuadrarInicio() {
-  const {w, h} = tamano();
-  const k = Math.min(1, (w - 2 * MARGEN) / v.dis.ancho, (h - MARGEN - PIE) / v.dis.alto);
-  if (k >= .7) return ajustar();
-  encuadrar({x:w / 2 - v.dis.pos.get(v.dis.orden[0]).x * .85, y:MARGEN, k:.85});
-}
+/** Primer encuadre: desde el inicio del código y con la letra a tamaño normal. */
+const encuadrarInicio = () => encuadrar({x:MARGEN, y:MARGEN, k:1});
 
 /** Mueve el árbol lo justo para que un nodo se vea completo. */
 function mostrarNodo(id) {
   const p = v.dis.pos.get(id);
   if (!p) return;
-  const {w, h} = tamano(), {x, y, k} = v.e.encuadre;
-  const m = MARGEN + 8;
-  const izq = x + (p.x - p.w / 2) * k, der = x + (p.x + p.w / 2) * k, arr = y + p.y * k, aba = y + (p.y + ALTO) * k;
-  const dx = izq < m || der > w - m ? w / 2 - (izq + der) / 2 : 0;
-  const dy = arr < m || aba > h - PIE ? (h - PIE) / 2 - (arr + aba) / 2 : 0;
+  const {w, h} = tamano(), {x, y, k} = v.e.encuadre, alto = h - v.altoPie;
+  const izq = x + p.x * k, der = izq + p.w * k, cy = y + p.y * k, medio = ALTO / 2 * k;
+  let dx = 0;
+  if (izq < MARGEN || der - izq > w - 2 * MARGEN) dx = MARGEN - izq;
+  else if (der > w - MARGEN) dx = w - MARGEN - der;
+  const dy = cy - medio < 4 || cy + medio > alto ? alto / 2 - cy : 0;
   if (dx || dy) encuadrar({x:x + dx, y:y + dy, k});
 }
 
@@ -192,54 +241,56 @@ function mostrarNodo(id) {
 /** Dibuja los nodos de la zona visible, con la selección y el paso actual. */
 function dibujar() {
   if (!v.e.encuadre) return;
-  const {modelo, abiertos, pasos, sel, activo} = v.e, {pos, orden} = v.dis;
+  const {modelo, pasos, sel, activo} = v.e, {pos, orden, hijos} = v.dis;
   const {w, h} = tamano(), {x, y, k} = v.e.encuadre;
   const bw = w / k / 2, bh = h / k / 2;
   const z = v.zona = {k, x0:-x / k - bw, x1:(w - x) / k + bw, y0:-y / k - bh, y1:(h - y) / k + bh};
   const nacido = id => !pasos || pasos.nace.get(id) <= pasos.i;
   const actual = pasos ? pasos.orden[pasos.i] : sel;
   const camino = new Set(actual === null ? [] : [actual, ...ancestros(modelo, actual)]);
-  const abierto = id => pasos ? nacido(id) : abiertos.has(id);
+  // Con la raíz elegida todo está dentro: marcarlo entero no diría nada.
   const dentro = id => {
-    for (let p = id; p !== null; p = modelo.nodos[p].padre) if (p === actual) return true;
+    if (!actual) return false;
+    for (let p = modelo.nodos[id].padre; p !== null; p = modelo.nodos[p].padre) if (p === actual) return true;
     return false;
   };
 
-  const ramas = [], cajas = [];
+  const ramas = [], marcadas = [], cajas = [];
   for (const id of orden) {
-    const p = pos.get(id), n = modelo.nodos[id];
-    // El nodo activo se dibuja siempre: aria-activedescendant tiene que apuntar a algo.
-    if (!nacido(id) || (id !== activo && (p.y > z.y1 || p.y + NIVEL < z.y0))) continue;
-    if (n.hijos.length && abierto(id)) {
-      const primero = pos.get(n.hijos[0]), ultimo = pos.get(n.hijos.at(-1));
-      if (Math.max(ultimo.x, p.x) >= z.x0 && Math.min(primero.x, p.x) <= z.x1) {
-        // Los extremos van siempre, para que la barra llegue de punta a punta.
-        const hijos = n.hijos.filter((c, i) => i === 0 || i === n.hijos.length - 1 || (pos.get(c).x > z.x0 && pos.get(c).x < z.x1));
-        ramas.push(ramasSVG(p, hijos.map(c => pos.get(c))));
-        const sigue = hijos.find(c => camino.has(c));
-        if (sigue !== undefined && camino.has(id)) ramas.push(ramasSVG(p, [pos.get(sigue)], 'camino'));
+    if (!nacido(id)) continue;
+    const p = pos.get(id), suyos = hijos.get(id);
+    if (suyos) {
+      const primero = pos.get(suyos[0]), ultimo = pos.get(suyos.at(-1));
+      if (Math.max(ultimo.y, p.y) >= z.y0 && Math.min(primero.y, p.y) <= z.y1 && p.x <= z.x1) {
+        // Los extremos van siempre, para que el tronco llegue de punta a punta.
+        const cerca = suyos.filter((c, i) => i === 0 || i === suyos.length - 1 || (pos.get(c).y > z.y0 && pos.get(c).y < z.y1));
+        const marca = id === actual ? actual !== 0 : dentro(id);
+        ramas.push(ramasSVG(p, cerca.map(c => pos.get(c)), marca ? 'dentro' : ''));
+        const sigue = camino.has(id) && suyos.find(c => camino.has(c));
+        if (sigue) marcadas.push(ramasSVG(p, [pos.get(sigue)], 'camino'));
       }
     }
-    if (id !== activo && (p.x + p.w / 2 < z.x0 || p.x - p.w / 2 > z.x1)) continue;
-    cajas.push(cajaSVG(n, p, {actual, activo, abierto:abierto(id), dentro:actual !== null && id !== actual && dentro(id)}));
+    // El nodo activo se dibuja siempre: aria-activedescendant tiene que apuntar a algo.
+    if (id !== activo && (p.y + ALTO < z.y0 || p.y - ALTO > z.y1 || p.x > z.x1 || p.x + p.w < z.x0)) continue;
+    cajas.push(cajaSVG(modelo.nodos[id], p, {actual, activo, clase:id === actual ? 'sel' : camino.has(id) ? 'camino' : dentro(id) ? 'dentro' : ''}));
   }
-  v.camara.innerHTML = ramas.join('') + cajas.join('');
-  if (v.dis.pos.has(activo) && nacido(activo)) v.lienzo.setAttribute('aria-activedescendant', `ar-${activo}`);
+  v.camara.innerHTML = ramas.join('') + marcadas.join('') + cajas.join('');
+  if (pos.has(activo) && nacido(activo)) v.lienzo.setAttribute('aria-activedescendant', `ar-${activo}`);
   else v.lienzo.removeAttribute('aria-activedescendant');
 }
 
 /** Un nodo del dibujo, con sus atributos de accesibilidad y el botón de plegar. */
-function cajaSVG(n, p, {actual, activo, abierto, dentro}) {
-  const {nodos} = v.e.modelo, {pasos} = v.e;
-  const hermanos = n.padre === null || n.id === pasos?.raiz ? [n.id] : nodos[n.padre].hijos;
-  const color = n.token === null ? '' : ` k-${v.colores.get(`${n.linea}:${n.columna}`) || 'op'}`;
-  const clase = `${n.id === actual ? 'sel' : dentro ? 'en' : ''}${n.id === activo ? ' activo' : ''}${color}`;
-  const conHijos = n.hijos.length > 0;
+function cajaSVG(n, p, {actual, activo, clase}) {
+  const {pasos} = v.e, {hijos, tipoX} = v.dis;
+  const abierto = hijos.has(n.id), conHijos = n.hijos.length > 0;
+  const hermanos = n.padre === null || n.id === pasos?.raiz ? [n.id] : hijos.get(n.padre);
+  const color = n.lexema === undefined ? '' : ` k-${v.colores.get(`${n.linea}:${n.columna}`) || 'op'}`;
   // Dentro de role="tree" no puede haber botones: con teclado se pliega con Intro.
   const plegar = conHijos && !pasos
-    ? `<g class="plegar" data-plegar="${n.id}"><rect x="-16" y="${ALTO - 3}" width="32" height="26"/><circle cy="${ALTO + 9}" r="9"/><text y="${ALTO + 13}">${abierto ? '−' : '+'}</text></g>` : '';
-  const atributos = `id="ar-${n.id}" data-n="${n.id}" role="treeitem" aria-level="${n.nivel + 1}" aria-setsize="${hermanos.length}" aria-posinset="${hermanos.indexOf(n.id) + 1}" aria-selected="${n.id === actual}" ${conHijos ? `aria-expanded="${abierto}"` : ''} aria-label="${esc(`${n.token === null ? '' : 'Token '}${nombre(n)}, línea ${n.linea}${n.error ? ', con error' : ''}`)}"`;
-  return nodoSVG(n, p, {clase, atributos, extra:plegar});
+    ? `<g class="plegar" data-plegar="${n.id}"><rect x="${p.w - 13}" y="-${ALTO / 2}" width="26" height="${ALTO}"/><circle cx="${p.w}" r="7"/><path d="M${p.w - 3.5} 0h7${abierto ? '' : `M${p.w} -3.5v7`}"/></g>` : '';
+  const titulo = n.token === null ? nombre(n) : `Token ${nombre(n)}`;
+  const atributos = `id="ar-${n.id}" data-n="${n.id}" role="treeitem" aria-level="${n.nivel + 1}" aria-setsize="${hermanos.length}" aria-posinset="${hermanos.indexOf(n.id) + 1}" aria-selected="${n.id === actual}" ${conHijos ? `aria-expanded="${abierto}"` : ''} aria-label="${esc(`${titulo}, línea ${n.linea}${n.error ? ', con error' : ''}`)}"`;
+  return nodoSVG(n, p, {abierto, tipoX:v.tipos ? tipoX : null, clase:`${clase}${n.id === activo ? ' activo' : ''}${color}`, atributos, extra:plegar});
 }
 
 /* ---------- Lista ---------- */
@@ -281,9 +332,11 @@ function marcarLista() {
 function elegir(id, origen) {
   const {e} = v;
   e.sel = e.activo = id;
+  informar(origen);
   if (v.lienzo) {
     if (destapar(id)) redistribuir();
-    if (origen !== 'dibujo') mostrarNodo(id);
+    // La explicación pudo crecer y tapar el nodo que se acaba de tocar.
+    mostrarNodo(id);
     dibujar();
   } else {
     e.pendiente = true;
@@ -291,7 +344,6 @@ function elegir(id, origen) {
   }
   repintarEnlace();
   if (origen !== 'codigo') revelarIluminado('sel');
-  informar(origen);
 }
 
 /** Elige el token que está en esa posición del código, si hay alguno. */
@@ -336,10 +388,13 @@ function informar(origen) {
   // Con las flechas, el lector de pantalla ya anuncia el nodo activo.
   caja.setAttribute('aria-live', origen === 'teclado' || v.timer ? 'off' : 'polite');
   // Reescribir lo mismo haría que el lector de pantalla lo repita.
-  const decir = html => { if (caja.dataset.html !== html) { caja.innerHTML = html; caja.dataset.html = html; } };
+  const decir = html => {
+    if (caja.dataset.html !== html) { caja.innerHTML = html; caja.dataset.html = html; }
+    if (v.lienzo) medirPie();
+  };
   const id = pasos ? pasos.orden[pasos.i] : sel;
   if (id === null) {
-    decir('Toca un nodo o pon el cursor en el código para ver qué abarca.');
+    decir('');
     return;
   }
   const n = nodo(id);
@@ -354,7 +409,8 @@ function informar(origen) {
   } else {
     const camino = ancestros(modelo, id).map(a => nodo(a).tipo);
     const t = modelo.tokens[n.desde];
-    decir(`El token ${codigo} es <b>${esc(t.tipo)}</b>. Hacia la raíz: ${esc(camino.length > 4 ? `${camino.slice(0, 3).join(', ')}… ${camino.at(-1)}` : camino.join(', ') || 'es la raíz')}.`);
+    const forma = n.token === null ? ` y forma <b>${esc(n.tipo)}</b>` : '';
+    decir(`El token ${codigo} es <b>${esc(t.tipo)}</b>${forma}. Hacia la raíz: ${esc(camino.length > 4 ? `${camino.slice(0, 3).join(', ')}… ${camino.at(-1)}` : camino.join(', ') || 'es la raíz')}.`);
   }
 }
 
@@ -363,9 +419,11 @@ function informar(origen) {
 /** Ejecuta un cambio de ramas dejando quieto en pantalla el nodo `ancla`. */
 function plegando(ancla, cambio) {
   const {e} = v, antes = v.dis.pos.get(ancla), {x, y, k} = e.encuadre;
+  e.tocado = true;
   cambio();
   redistribuir();
   // Si el nodo activo quedó dentro de una rama plegada, pasa a su ancestro visible.
+  // Lo mismo si era un ';' automático que se acaba de ocultar.
   while (!v.dis.pos.has(e.activo)) e.activo = nodo(e.activo).padre;
   const ahora = v.dis.pos.get(ancla) || antes;
   encuadrar({x:x + (antes.x - ahora.x) * k, y:y + (antes.y - ahora.y) * k, k});
@@ -389,6 +447,7 @@ function construir() {
   e.pasos = {raiz, orden, nace, i:0, encuadre:e.encuadre};
   e.activo = orden[0];
   e.encuadre = null;
+  e.tocado = true;
   apagar('hl');
   armar();
   repintarEnlace();
@@ -409,12 +468,12 @@ function irAPaso(i, reproduciendo = false) {
   const {pasos} = v.e;
   if (!reproduciendo) detener();
   pasos.i = limitar(i, 0, pasos.orden.length - 1);
+  if (pasos.i === pasos.orden.length - 1) detener();
+  informar();
   seguirPaso();
   dibujar();
   repintarEnlace();
   revelarIluminado('sel');
-  if (pasos.i === pasos.orden.length - 1) detener();
-  informar();
 }
 
 /** Reproduce los pasos solos; con muchos, más rápido. */
@@ -470,11 +529,13 @@ function alPulsar(ev) {
   const accion = ev.target.closest('[data-ar]')?.dataset.ar;
   const {e} = v;
   if (accion) {
+    if (accion !== 'menu' && v.menu) { cerrarMenu(); $('[data-ar="menu"]', v.raiz).focus(); }
     ({
+      menu:() => v.menu ? cerrarMenu() : abrirMenu(), ampliar, tokens:alternarTokens,
       svg:() => cambiarModo('svg'), lista:() => cambiarModo('lista'),
       mas:() => acercar(1.3), menos:() => acercar(1 / 1.3), ajustar,
       abrir:() => plegando(0, () => { e.abiertos = new Set(recorrer(e.modelo, 0).filter(id => nodo(id).hijos.length)); }),
-      resumir:() => { plegando(0, () => { e.abiertos = abiertosIniciales(e.modelo); }); encuadrarInicio(); },
+      resumir:() => { plegando(0, abrirInicial); encuadrarInicio(); e.tocado = false; },
       construir, exportar, terminar, reproducir,
       anterior:() => irAPaso(e.pasos.i - 1), siguiente:() => irAPaso(e.pasos.i + 1)
     })[accion]();
@@ -490,6 +551,50 @@ function alPulsar(ev) {
   if (caja) elegir(+caja.dataset.n, v.lienzo ? 'dibujo' : 'lista');
 }
 
+/* ---------- Menú y ancho ---------- */
+
+/** Abre el menú con las acciones menos usadas. */
+function abrirMenu() {
+  const boton = $('[data-ar="menu"]', v.raiz);
+  const item = (accion, texto, extra = '') => `<li><button type="button" data-ar="${accion}" ${extra}>${texto}</button></li>`;
+  boton.insertAdjacentHTML('afterend', `<ul class="ar-menu">
+    ${item('abrir', 'Abrir todo')}${item('resumir', 'Resumir')}
+    ${item('tokens', `Mostrar los <code>;</code> automáticos<span class="ck">${v.e.todos ? '✓' : ''}</span>`, `aria-pressed="${v.e.todos}"`)}
+    ${item('exportar', 'Exportar SVG')}</ul>`);
+  boton.setAttribute('aria-expanded', 'true');
+  v.menu = new AbortController();
+  const {signal} = v.menu;
+  document.addEventListener('pointerdown', ev => { if (!ev.target.closest('.ar-mas')) cerrarMenu(); }, {signal});
+  v.raiz.addEventListener('focusout', ev => { if (ev.relatedTarget && !ev.relatedTarget.closest('.ar-mas')) cerrarMenu(); }, {signal});
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape') { cerrarMenu(); boton.focus(); } }, {signal});
+  $('.ar-menu button', v.raiz).focus();
+}
+
+/** Cierra el menú, si está abierto. */
+function cerrarMenu() {
+  if (!v?.menu) return;
+  v.menu.abort();
+  v.menu = null;
+  $('.ar-menu', v.raiz)?.remove();
+  $('[data-ar="menu"]', v.raiz)?.setAttribute('aria-expanded', 'false');
+}
+
+/** Muestra u oculta los ';' que inserta el lexer, y recuerda la elección. */
+function alternarTokens() {
+  const {e} = v;
+  local.set(CLAVE_TOKENS, e.todos ? '' : 'todos');
+  plegando(0, () => { e.todos = !e.todos; });
+  // Un ';' que se oculta no puede seguir elegido.
+  if (e.sel !== null && nodo(e.sel).auto && !e.todos) elegir(nodo(e.sel).padre, 'dibujo');
+}
+
+/** Da al árbol todo el ancho de Análisis libre, o lo devuelve a su columna. */
+function ampliar() {
+  ui.arbolAmplio = !ui.arbolAmplio;
+  $('.l2-body').classList.toggle('amplio', ui.arbolAmplio);
+  $('[data-ar="ampliar"]', v.raiz).setAttribute('aria-pressed', ui.arbolAmplio);
+}
+
 /** Cambia entre dibujo y lista, y recuerda la elección. */
 function cambiarModo(m) {
   local.set(CLAVE_MODO, m);
@@ -497,14 +602,14 @@ function cambiarModo(m) {
   $(`[data-ar="${m}"]`, v.raiz).focus();
 }
 
-/** Flechas según la posición en el dibujo: arriba al padre, abajo al hijo y a los lados los hermanos. */
+/** Flechas según la posición en el dibujo: izquierda al padre, derecha al hijo, y arriba y abajo los hermanos. */
 function alTeclear(ev) {
   if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const {e} = v, n = nodo(e.activo);
   const lado = d => {
     // Sin más hermanos, se pasa a la rama vecina para poder recorrerlo todo.
     for (let m = n; m.padre !== null; m = nodo(m.padre)) {
-      const {hijos} = nodo(m.padre), h = hijos[hijos.indexOf(m.id) + d];
+      const hijos = v.dis.hijos.get(m.padre), h = hijos[hijos.indexOf(m.id) + d];
       if (h !== undefined) return h;
     }
     return null;
@@ -518,9 +623,9 @@ function alTeclear(ev) {
     });
   } else {
     Object.assign(teclas, {
-      ArrowUp:() => ir(n.padre),
-      ArrowDown:() => { if (!n.hijos.length) return; if (e.abiertos.has(n.id)) ir(n.hijos[0]); else alternar(n.id); },
-      ArrowRight:() => ir(lado(1)), ArrowLeft:() => ir(lado(-1)),
+      ArrowLeft:() => ir(n.padre),
+      ArrowRight:() => { if (!n.hijos.length) return; if (v.dis.hijos.has(n.id)) ir(v.dis.hijos.get(n.id)[0]); else alternar(n.id); },
+      ArrowDown:() => ir(lado(1)), ArrowUp:() => ir(lado(-1)),
       Home:() => ir(0), End:() => ir(v.dis.orden.at(-1)),
       Enter:() => alternar(n.id), ' ':() => alternar(n.id)
     });
@@ -552,7 +657,7 @@ function conectarLienzo() {
     if (!v.arrastro) {
       // Un toque siempre tiembla un poco: menos de 6 px sigue siendo un clic.
       if (dedos.size === 1 && Math.hypot(c.x - inicio.x, c.y - inicio.y) < 6) return;
-      v.arrastro = true;
+      v.arrastro = v.e.tocado = true;
       lienzo.setPointerCapture(ev.pointerId);
     }
     const {x, y, k} = v.e.encuadre;
@@ -566,6 +671,7 @@ function conectarLienzo() {
   lienzo.addEventListener('pointerleave', ev => { if (!lienzo.hasPointerCapture(ev.pointerId)) soltar(ev); });
   lienzo.addEventListener('wheel', ev => {
     const paso = ev.deltaMode === 1 ? 16 : 1, p = punto(ev);
+    v.e.tocado = true;
     // Ctrl + rueda es también el pellizco del panel táctil.
     if (ev.ctrlKey || ev.metaKey) { ev.preventDefault(); acercar(Math.exp(-ev.deltaY * paso / 300), p.x, p.y); return; }
     const {x, y, k} = v.e.encuadre;

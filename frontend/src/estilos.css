@@ -151,6 +151,8 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .ed-inner{display:grid;grid-template-columns:auto minmax(max-content,1fr);min-height:100%}
 .gutter{padding:10px 0;font:13px/1.65 var(--f-code);color:var(--sx-cm);text-align:right;user-select:none;background:var(--surface-2);border-right:1px dashed var(--line)}
 .gutter div{padding:0 12px 0 18px;position:relative}
+.gutter .hl{box-shadow:inset -3px 0 0 var(--field)}
+.gutter .sel{color:var(--ink);box-shadow:inset -4px 0 0 var(--accent)}
 .gutter .is-err{color:var(--err);font-weight:600}
 .gutter .is-err::before{content:"";position:absolute;left:6px;top:50%;width:6px;height:6px;margin-top:-3px;border-radius:50%;background:var(--err)}
 .ed-code{display:grid;position:relative}
@@ -166,7 +168,9 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .sbar{flex:none;display:flex;flex-wrap:wrap;gap:4px 18px;padding:6px 14px;font:11.5px var(--f-code);color:var(--muted);border-top:1px dashed var(--line);background:var(--surface-2)}
 .sbar .e{color:var(--err)}
 .file{font:600 13px var(--f-code);display:inline-flex;align-items:center;gap:6px}
-.file::before{content:"";width:9px;height:9px;border-radius:3px;background:var(--accent)}
+.file{max-width:100%}
+.file .nom{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file::before{content:"";flex:none;width:9px;height:9px;border-radius:3px;background:var(--accent)}
 
 /* Tablas, AST, errores */
 .tbl{width:100%;border-collapse:collapse;font-size:12.5px}
@@ -199,42 +203,66 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .ast .bad .nt::after{content:" ⚠"}
 
 /* Árbol interactivo */
-.arbol{display:flex;flex-direction:column;height:100%;min-height:420px}
+.arbol{container-type:inline-size;display:flex;flex-direction:column;height:100%;min-height:420px}
 .arbol:has(.ast){min-height:0}
-.ar-barra{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px}
+/* Una sola fila, siempre: si falta ancho se acortan los textos, no se baja de línea. */
+.ar-barra{flex:none;display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px dashed var(--line)}
+.ar-barra .btn{flex:none}
+.hueco{flex:1}
+.ico{width:16px;height:1.45em;display:block;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .conmutador{display:flex}
 .conmutador .btn:first-child{border-radius:999px 0 0 999px;border-right-width:0}
 .conmutador .btn:last-child{border-radius:0 999px 999px 0}
-.conmutador .btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
-.paso{flex:1 1 140px;min-width:0;accent-color:var(--accent)}
-.ar-info{flex:none;margin:0;padding:6px 12px;min-height:3.9em;font-size:13px;color:var(--ink);background:var(--surface-2);border-block:1px dashed var(--line);overflow-wrap:anywhere}
-.ar-info code{font:12px var(--f-code);color:var(--sx-str)}
+.ar-barra .btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.ar-mas{position:relative}
+.ar-menu{position:absolute;right:0;top:calc(100% + 6px);width:max-content;margin:0;padding:6px;list-style:none;background:var(--surface);border:var(--bw) solid var(--line);border-radius:14px;box-shadow:0 12px 28px var(--shade);z-index:5}
+.ar-menu button{display:flex;gap:6px;width:100%;padding:7px 12px;border:0;border-radius:10px;background:none;text-align:left;cursor:pointer}
+.ar-menu button:hover{background:var(--surface-2)}
+.ar-menu .ck{width:12px;margin-left:auto;color:var(--accent)}
+.ar-menu code{font:600 13px var(--f-code)}
+.paso{flex:1 1 60px;min-width:0;accent-color:var(--accent)}
 .ar-marco{flex:1;min-height:0;position:relative;display:flex}
 /* Los gestos los maneja el dibujo; sin esto el navegador desplazaría la página a la vez. */
 .ar-lienzo{flex:1;width:100%;min-height:240px;display:block;touch-action:none;cursor:grab;user-select:none}
 .ar-lienzo:active{cursor:grabbing}
 .ar-lienzo:focus{outline:none}
 .ar-lienzo:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
-.ar-zoom{position:absolute;right:10px;bottom:10px;display:flex;gap:4px}
+/* Encima del dibujo y sin tapar sus gestos: solo los botones reciben el puntero. */
+.ar-pie{position:absolute;inset:auto 10px 10px;display:flex;align-items:flex-end;gap:10px;pointer-events:none}
+.ar-info{margin:0;padding:6px 12px;font-size:13px;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
+.ar-info:empty{padding:0;border:0}
+.ar-info code{font:12px var(--f-code);color:var(--sx-str)}
+.ast + .ar-info{position:sticky;bottom:8px;margin:0 12px 8px}
+.ar-zoom{flex:none;margin-left:auto;display:flex;gap:4px;pointer-events:auto}
 .rama{fill:none;stroke:var(--field);stroke-width:1.5}
+.rama.dentro{stroke:var(--sun);stroke-width:2.5}
 .rama.camino{stroke:var(--accent);stroke-width:3}
-.an{cursor:pointer;color:var(--sx-kw)}
-.an text{font:12px var(--f-code);text-anchor:middle;pointer-events:none}
-.an rect{fill:var(--surface);stroke:var(--field);stroke-width:1.5}
-.an .t{fill:currentColor;font-weight:600}
+.an{cursor:pointer}
+.an text{font:600 13px var(--f-code);fill:var(--sx-kw);pointer-events:none}
 .an .d{fill:var(--sx-str)}
-.an.tok rect{fill:var(--surface-2)}
-.an.tok .t{fill:var(--muted);font-weight:400}
-.an.tok .d{fill:currentColor;font-weight:600}
-.an.bad rect{fill:var(--err-soft);stroke:var(--err)}
-.an.bad .t,.an.bad .d{fill:var(--err)}
-.an.en rect,.an.hl rect,.an:hover rect{fill:var(--hl)}
+.an > rect{fill:var(--surface-2);stroke:var(--field);stroke-width:1.5}
+.an.tok > rect{fill:var(--surface)}
+.an.tok > text{fill:currentColor}
+.an > .tipo{fill:var(--muted)!important;font-weight:400}
+.an.bad > rect{fill:var(--err-soft);stroke:var(--err)}
+.an.bad text,.an.bad .d{fill:var(--err)}
+.an.hl > rect,.an:hover > rect{fill:var(--hl)}
+.an.camino > rect{stroke:var(--accent);stroke-width:2.5}
+.an.dentro > rect{stroke:var(--sun);stroke-width:2.5}
 .an.sel > rect{fill:var(--sun);stroke:var(--sun-ink)}
-.an.sel > .t,.an.sel > .d{fill:var(--sun-ink)}
+.an.sel > text,.an.sel .d{fill:var(--sun-ink)}
 .ar-lienzo:focus-visible .activo > rect{stroke:var(--accent);stroke-width:4}
 .an .plegar rect{fill:none;stroke:none;pointer-events:all}
 .plegar circle{fill:var(--accent);stroke:var(--surface);stroke-width:1.5}
-.an .plegar text{fill:var(--accent-ink);font-weight:600}
+.plegar path{stroke:var(--accent-ink);stroke-width:2}
+@container (max-width:470px){
+  .ar-barra{gap:4px;padding:8px}
+  .ar-barra .btn{padding:4px 9px}
+  .ar-barra .largo{display:none}
+  /* La explicación pasa encima del zoom, a todo el ancho. */
+  .ar-pie{flex-direction:column;align-items:stretch;gap:6px}
+  .ar-zoom{margin-left:auto}
+}
 
 .errs{list-style:none;margin:0;padding:8px 14px 14px}
 .err{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;padding:10px 12px;border-radius:14px;background:var(--err-soft)}
@@ -281,10 +309,29 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .step[aria-current="step"]{background:var(--accent-soft);border-color:var(--accent)}
 .step[aria-current="step"] .num{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
 .l2-body{flex:1;min-height:0;display:grid;gap:var(--gap);grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.85fr)}
-.l2-out{display:flex;min-height:0}
+.l2-body:has([data-arbol]){grid-template-columns:minmax(0,1.1fr) minmax(0,1.2fr) minmax(0,.7fr)}
+.l2-body.sin-tutor{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) 46px}
+.l2-body.sin-tutor:has([data-arbol]){grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) 46px}
+.l2-body.amplio:has([data-arbol]){display:flex}
+.l2-body.amplio:has([data-arbol]) > .panel{display:none}
+.l2-body.amplio:has([data-arbol]) > .l2-out{flex:1;min-width:0}
+#tutorp > .ph{flex-wrap:nowrap}
+#tutorp > .ph .btn{flex:none;margin-left:auto}
+.tira{flex:1;display:flex;align-items:center;justify-content:center;border:0;background:none;cursor:pointer;font-weight:800}
+.tira:hover{background:var(--surface-2)}
+.tira span{writing-mode:vertical-rl}
+.l2-out{display:flex;min-width:0;min-height:0}
 .l2-out > .panel{flex:1}
+.navrow .btn{padding:4px 10px}
 .navrow{display:flex;justify-content:space-between;gap:8px;padding:10px 14px;border-top:var(--bw) dashed var(--line);flex:none}
-.ed-actions{display:flex;gap:8px;margin-left:auto;align-items:center}
+/* La cabecera del editor no baja de línea: ceden el origen y el nombre del archivo. */
+.libre .ed-panel{container-type:inline-size}
+.libre .ed-panel > .ph{flex-wrap:nowrap}
+#flabel{min-width:0;flex:0 1 auto}
+#flabel .fsel,#flabel .file{max-width:100%;min-width:0}
+#srcname{min-width:0;flex:0 1000 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@container (max-width:430px){.libre .ed-actions .pill{display:none}}
+.ed-actions{flex:none;display:flex;gap:8px;margin-left:auto;align-items:center}
 .sec-title{font-weight:800;font-size:14px;padding:0 16px;margin:4px 0 0}
 
 /* ============================================================
@@ -370,7 +417,12 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
    ============================================================ */
 @media (max-width:1000px){
   .libre{height:auto}
-  .l2-body{display:flex;flex-direction:column}
+  .l2-body,.l2-body.amplio:has([data-arbol]){display:flex;flex-direction:column}
+  .l2-body.amplio:has([data-arbol]) > .panel{display:flex}
+  .l2-body > .panel:has(.tira){min-height:0}
+  .tira{padding:10px}
+  .tira span{writing-mode:horizontal-tb}
+  [data-ar="ampliar"]{display:none}
   .l2-body > .panel,.l2-out > .panel{max-height:75vh;min-height:300px}
   .cell{grid-template-columns:1fr}
   .cell .cn{text-align:left;padding-top:0}

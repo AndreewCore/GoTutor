@@ -13,7 +13,7 @@ import {closeModal, modalAction, notImplToast, openModal, toast} from './interfa
 import {route} from './router.js';
 import {fileSelHTML} from './componentes.js';
 import {analizarNb, rerenderNb} from './vistas/cuaderno.js';
-import {ejecutarAnalisis, refreshEditor, refreshResults} from './vistas/libre.js';
+import {alternarTutor, ejecutarAnalisis, refreshEditor, refreshResults} from './vistas/libre.js';
 import {$, cloneFiles, esc, fmtDate, lineCount, plural} from './util.js';
 
 const goLibre = () => { if (location.hash === '#libre') route(); else location.hash = '#libre'; };
@@ -240,6 +240,7 @@ document.addEventListener('click', ev => {
     case 'logout': ui.menu = false; renderBar(); logout(); break;
     case 'analyze': ejecutarAnalisis(); break;
     case 'save': openSaveModal(); break;
+    case 'tutor': alternarTutor(); break;
     case 'open-ex': { const ex = findExample(a.dataset.id); loadIntoLibre({files:[{name:'main.go', code:ex.code}], exampleId:ex.id}, {analizar:true}); break; }
     case 'open-doc': { const {caso, id, i} = a.dataset; loadIntoLibre({files:[{name:'main.go', code:caso ? buscarCaso(caso).codigo : programa(buscarSeccion(id).puntos[+i])}]}, {analizar:true}); break; }
     case 'open-blank': loadIntoLibre({files:starterFiles()}); break;

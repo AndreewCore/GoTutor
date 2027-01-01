@@ -11,14 +11,20 @@ export function apagar(clase) {
   iluminados.set(clase, []);
 }
 
-/** Pone `clase` en las piezas de código y las filas de los tokens `desde` a `hasta`. */
+/**
+ * Pone `clase` en lo que va del token `desde` al `hasta`: sus piezas de código y sus
+ * filas en la tabla. Si ocupa varias líneas marca sus números en el margen, porque
+ * subrayar tanto código no destacaría nada.
+ */
 export function iluminar(clase, tokens, desde, hasta) {
   apagar(clase);
   if (desde === null) return;
   const lista = iluminados.get(clase);
   const ini = tokens[desde], fin = finDeToken(tokens[hasta]);
   const capa = $('#view .ed .hlayer');
+  const margen = ini.linea < fin.linea && $('#view .ed .gutter');
   for (let l = ini.linea; capa && l <= fin.linea; l++) {
+    if (margen) { if (margen.children[l - 1]) lista.push(margen.children[l - 1]); continue; }
     // El coloreado parte el código a su manera: se compara por posición y no por token.
     for (const el of capa.children[l - 1]?.querySelectorAll('.tk') || []) {
       const [linea, columna] = el.dataset.pos.split(':').map(Number);
@@ -41,7 +47,7 @@ export function revelar(el, caja) {
 /** Desplaza el código y la tabla hasta lo que tenga `clase`. */
 export function revelarIluminado(clase) {
   const lista = iluminados.get(clase) || [];
-  const tk = lista.find(el => el.matches('.tk')), fila = lista.find(el => el.matches('tr'));
-  revelar(tk?.closest('.ln'), tk?.closest('.ed-scroll'));
+  const pieza = lista.find(el => el.matches('.tk, .gutter > *')), fila = lista.find(el => el.matches('tr'));
+  revelar(pieza?.closest('.ln') || pieza, pieza?.closest('.ed-scroll'));
   revelar(fila, fila?.closest('.pb'));
 }

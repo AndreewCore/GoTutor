@@ -358,26 +358,31 @@ que hay que evitar es que una entrada agote el servidor.
 
 ## Árbol interactivo
 
-La fase sintáctica dibuja el árbol con los tokens como hojas. Un nodo que abarca un
-solo token (un nombre, un literal) ya es su hoja.
+La fase sintáctica dibuja el árbol de izquierda a derecha: la raíz a la izquierda y los
+tokens en una columna, uno por fila y en el orden del código. Un nodo que abarca un
+solo token (un nombre, un literal) se dibuja como ese token.
 
-- **Enlace.** Al elegir un nodo se iluminan su código y sus tokens; al poner el cursor
-  en el código (o tocarlo, en el Cuaderno) se elige su token en el árbol. La elección
-  se conserva al cambiar de fase.
-- **Moverse.** Arrastrar, pellizcar o la rueda; Ctrl + rueda acerca. El botón bajo cada
-  nodo pliega su rama.
+- **Al abrir.** La letra sale a tamaño normal y se abren las ramas que caben en el
+  panel; el resto queda plegado. El botón al borde de cada nodo abre su rama.
+- **Enlace.** Al elegir un nodo se marcan su código, sus tokens y el camino a la raíz;
+  si abarca varias líneas, el código se marca en el margen. Al poner el cursor en el
+  código (o tocarlo, en el Cuaderno) se elige su token en el árbol. La elección se
+  conserva al cambiar de fase.
+- **Moverse.** Arrastrar, pellizcar o la rueda; Ctrl + rueda acerca.
 - **Construir paso a paso.** Arma el árbol de las hojas a la raíz: cada nodo aparece
   cuando ya están sus hijos. Es el orden de un parser ascendente, simplificado para
   enseñar. Con un nodo elegido construye solo esa rama.
-- **Exportar SVG.** Descarga el árbol como se ve, con sus ramas plegadas y los colores
-  del tema.
+- **Ampliar.** El árbol ocupa todo el ancho de Análisis libre. También se puede ocultar
+  la explicación de la fase.
 - **Lista.** El mismo árbol como lista desplegable, sin las hojas de puntuación. La
   elección entre dibujo y lista se recuerda.
+- **Más.** Abrir todo, resumir, mostrar los `;` que Go agrega solo (ocultos al empezar)
+  y exportar a SVG el árbol como se ve, con los colores del tema.
 
 | Tecla | En el dibujo | Durante la construcción |
 |---|---|---|
-| ↑ / ↓ | Al padre / al primer hijo (abre la rama) | |
-| ← / → | A la rama vecina | Paso anterior / siguiente |
+| ← / → | Al padre / al primer hijo (abre la rama) | Paso anterior / siguiente |
+| ↑ / ↓ | A la rama vecina | |
 | Inicio / Fin | A la raíz / al último nodo visible | Primer / último paso |
 | Intro o espacio | Pliega o abre la rama | Espacio: reproduce o pausa |
 | + / - / 0 | Acerca / aleja / ajusta | Igual |

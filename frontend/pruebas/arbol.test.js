@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {svgCompleto} from '../src/arbol/dibujo.js';
 import {
-  NIVEL, abiertosIniciales, ancestros, construccion, crearModelo, distribuir, finDeToken, recortar, recorrer, textoDe, tokenEn
+  ALTO, FILA, HUECO, abiertosIniciales, ancestros, construccion, crearModelo, distribuir, finDeToken, recortar, recorrer, textoDe, tokenEn
 } from '../src/arbol/modelo.js';
 
 const tok = (tipo, valor, columna, linea = 1) => ({tipo, valor, linea, columna});
@@ -25,6 +25,8 @@ test('cada token cuelga del nodo más pequeño que lo abarca, en el orden del c�
   assert.deepEqual(ancestros(m, m.deToken[5]).map(h => nombre(m.nodos[h])), ['BinaryExpr *', 'BinaryExpr +', 'ShortVarDecl :=']);
   // Un literal ya es su token: no se repite debajo.
   assert.equal(nombre(m.nodos[m.deToken[2]]), 'BasicLit 2');
+  // La hoja guarda su código y su tipo de token, sea del AST o no.
+  assert.deepEqual([m.deToken[2], m.deToken[3]].map(id => [m.nodos[id].lexema, m.nodos[id].tipoToken]), [['2', 'ENTERO'], ['+', 'MAS']]);
   // El ';' final queda fuera del rango de la raíz.
   assert.equal(m.deToken[7], null);
 });
@@ -49,29 +51,49 @@ test('un nodo sin texto conserva su lugar entre los hermanos', () => {
   assert.ok(hijos.every(h => nace.has(h.id)));
 });
 
-test('la distribución no encima nodos y centra cada padre', () => {
+test('los tokens van en una columna, uno por fila y en el orden del código', () => {
   const m = crearModelo(AST, TOKENS);
-  const {orden, pos, ancho} = distribuir(m, () => true);
+  const {orden, pos, ancho, alto, tipoX, anchoTipos} = distribuir(m, () => true);
   assert.equal(orden.length, m.nodos.length);
-  const filas = new Map();
+  const hojas = TOKENS.slice(0, 7).map((_, t) => pos.get(m.deToken[t]));
+  assert.deepEqual(hojas.map(p => p.y), hojas.map((_, i) => i * FILA + ALTO / 2));
+  assert.ok(hojas.every(p => p.x === hojas[0].x && p.x + p.w <= ancho));
+  assert.equal(alto, 6 * FILA + ALTO);
+  assert.ok(tipoX > ancho && anchoTipos > tipoX);
   for (const id of orden) {
-    const p = pos.get(id);
-    assert.equal(p.y, m.nodos[id].nivel * NIVEL);
-    assert.ok(p.x - p.w / 2 >= -0.01 && p.x + p.w / 2 <= ancho + 0.01);
-    if (!filas.has(p.y)) filas.set(p.y, []);
-    filas.get(p.y).push(p);
-  }
-  for (const fila of filas.values()) {
-    fila.sort((a, b) => a.x - b.x);
-    for (let i = 1; i < fila.length; i++) assert.ok(fila[i - 1].x + fila[i - 1].w / 2 < fila[i].x - fila[i].w / 2);
+    const n = m.nodos[id], p = pos.get(id);
+    if (n.padre === null) continue;
+    const padre = pos.get(n.padre);
+    assert.ok(p.x >= padre.x + padre.w + HUECO, `${nombre(n)} a la derecha de su padre`);
   }
 });
 
-test('una rama plegada no ocupa lugar', () => {
+test('un padre queda entre sus hijos, pero cerca del primero si son muchos', () => {
   const m = crearModelo(AST, TOKENS);
-  assert.deepEqual(distribuir(m, () => false).orden, [0]);
+  const {pos} = distribuir(m, () => true);
+  const [primero, ultimo] = [m.nodos[0].hijos[0], m.nodos[0].hijos.at(-1)].map(h => pos.get(h).y);
+  assert.equal(pos.get(0).y, (primero + ultimo) / 2);
+
+  const tokens = Array.from({length:100}, (_, i) => tok('ENTERO', '1', i * 2 + 1));
+  const largo = crearModelo(nodo('CompositeLit', '', 0, 99, tokens.map((_, i) => nodo('BasicLit', '1', i, i))), tokens);
+  assert.ok(distribuir(largo, () => true).pos.get(0).y < 10 * FILA);
+});
+
+test("los ';' automáticos solo se dibujan si se piden", () => {
+  const tokens = [tok('BREAK', 'break', 1), tok('PUNTO_COMA', '\\n', 6), tok('ID', 'x', 1, 2), tok('PUNTO_COMA', ';', 2, 2)];
+  const m = crearModelo(nodo('Block', '', 0, 3), tokens);
+  const textos = todos => distribuir(m, () => true, 0, todos).orden.slice(1).map(id => m.nodos[id].lexema);
+  assert.deepEqual(textos(false), ['break', 'x', ';']);
+  assert.deepEqual(textos(true), ['break', '\\n', 'x', ';']);
+});
+
+test('una rama plegada no ocupa lugar y muestra su dato', () => {
+  const m = crearModelo(AST, TOKENS);
+  const cerrado = distribuir(m, () => false);
+  assert.deepEqual(cerrado.orden, [0]);
+  assert.ok(cerrado.pos.get(0).w > distribuir(m, () => true).pos.get(0).w);
   const dentro = distribuir(m, () => true, m.nodos[0].hijos.at(-1));
-  assert.equal(dentro.pos.get(dentro.orden[0]).y, 0);
+  assert.equal(dentro.pos.get(dentro.orden[0]).x, 0);
 });
 
 test('los pasos van de las hojas a la raíz y los tokens aparecen al leerse', () => {
@@ -96,14 +118,22 @@ test('un árbol muy hondo o muy ancho no desborda la pila', () => {
   const tokens = Array.from({length:150000}, (_, i) => tok('ENTERO', '1', i * 2 + 1));
   const ancho = crearModelo(nodo('CompositeLit', '', 0, tokens.length - 1, tokens.map((_, i) => nodo('BasicLit', '1', i, i))), tokens);
   assert.equal(construccion(ancho).orden.length, tokens.length + 1);
-  const d = distribuir(ancho, id => abiertosIniciales(ancho).has(id) || id === 0);
+  const abiertos = abiertosIniciales(ancho, {ancho:500, filas:20});
+  const d = distribuir(ancho, id => abiertos.has(id));
   assert.ok(svgCompleto(ancho, d, 'ancho', () => 'red').length > 1e6);
 });
 
-test('al empezar se ven pocos nodos, pero siempre los hijos de la raíz', () => {
+test('al empezar se abre lo que cabe en el panel, y siempre la raíz', () => {
   const m = crearModelo(AST, TOKENS);
-  assert.equal(distribuir(m, id => abiertosIniciales(m).has(id)).orden.length, m.nodos.length);
-  assert.deepEqual([...abiertosIniciales(m, 2)], [0]);
+  const abre = (ancho, filas) => abiertosIniciales(m, {ancho, filas});
+  const conHijos = m.nodos.filter(n => n.hijos.length).map(n => n.id);
+  assert.deepEqual([...abre(1000, 20)].sort(), conHijos);
+  assert.deepEqual([...abre(100, 20)], [0]);
+  assert.deepEqual([...abre(1000, 3)], [0]);
+  // Justo el ancho del árbol entero: alcanza, aunque plegado un nodo sea más ancho.
+  assert.equal(abre(distribuir(m, () => true).ancho, 7).size, conHijos.length);
+  const parcial = abre(1000, 5);
+  assert.ok(distribuir(m, id => parcial.has(id)).alto <= 5 * FILA);
 });
 
 test('posición del cursor a token', () => {
@@ -126,7 +156,7 @@ test('una cadena de varias líneas termina en su última línea', () => {
 });
 
 test('el SVG exportado escapa el código y no lleva caracteres que XML prohíbe', () => {
-  const m = crearModelo(nodo('BasicLit', '"<a&b>\u0001\ud800"', 0, 0), [tok('CADENA', 'x', 1)]);
+  const m = crearModelo(nodo('BasicLit', '', 0, 0), [tok('CADENA', '"<a&b>\u0001\ud800"', 1)]);
   const svg = svgCompleto(m, distribuir(m, () => true), 'a<b.go', () => 'red');
   assert.ok(svg.includes('&quot;&lt;a&amp;b&gt;��&quot;'));
   assert.ok(svg.includes('<title>a&lt;b.go</title>'));
