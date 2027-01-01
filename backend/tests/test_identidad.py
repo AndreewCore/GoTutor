@@ -93,6 +93,7 @@ class PruebasVerificador(unittest.TestCase):
             "RS256 con firma vacía": _sin_firma({"alg": "RS256", "kid": "k1"}, self.datos()),
             "contenido que no es objeto": _sin_firma({"alg": "RS256", "kid": "k1"}, [1]),
             "cabecera que no es objeto": _sin_firma([1], self.datos()),
+            "JSON muy anidado": ".".join([base64.urlsafe_b64encode(b"[" * 2900).decode()] * 2 + ["x"]),
             "enorme": "a" * (MAX_TOKEN + 1),
         }
         for nombre, token in casos.items():

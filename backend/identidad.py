@@ -71,7 +71,7 @@ class Verificador:
             return auth.verify_id_token(token, app, clock_skew_seconds=SEGUNDOS_DE_RELOJ)["uid"]
         except auth.CertificateFetchError as exc:
             raise SinVerificar from exc
-        except (auth.InvalidIdTokenError, ValueError) as exc:
+        except (auth.InvalidIdTokenError, ValueError, RecursionError) as exc:  # un JSON muy anidado
             raise SesionInvalida from exc
 
 
