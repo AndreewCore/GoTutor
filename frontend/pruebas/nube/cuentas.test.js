@@ -212,18 +212,24 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   const uid = await entrar('carla');
   for (const id of ['s-uno', 's-dos', 's-tres']) await almacen.guardar(programa({id}), uid);
   await rechaza(almacen.eliminarTodo(beto), 'los de otra cuenta');
+  await almacen.cerrarCuenta(uid, 'op-1');
   await almacen.eliminarTodo(uid);
   assert.deepEqual(await almacen.listar(uid), []);
   assert.equal((await nube.datosDeCuenta()).correo, 'carla@example.com');
   await rechaza(almacen.guardar(programa(), uid), 'guardar durante la eliminación');
-  await almacen.reabrir(uid);
+  // Otro dispositivo no puede empezar a la vez, ni quitar la marca si falla.
+  await assert.rejects(almacen.cerrarCuenta(uid, 'op-2'), /ya se está eliminando/);
+  await almacen.reabrirCuenta(uid, 'op-2');
+  await rechaza(almacen.guardar(programa(), uid), 'la marca sigue');
+  await almacen.reabrirCuenta(uid, 'op-1');
   await almacen.guardar(programa(), uid);
+  await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0), por:'x'}), 'una fecha inventada');
+  await almacen.cerrarCuenta(uid, 'op-3');
   await almacen.eliminarTodo(uid);
-  await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0)}), 'una fecha inventada');
   const carla = conexion.auth.currentUser;
   // Otra pestaña entra con Beto antes de terminar: se elimina a Carla, no a él.
   await entrar('beto');
-  await rechaza(almacen.reabrir(uid), 'la marca de otra cuenta');
+  await rechaza(almacen.reabrirCuenta(uid, 'op-3'), 'la marca de otra cuenta');
   await nube.eliminarUsuario(carla);
   assert.notEqual(await entrar('carla'), uid, 'al volver a entrar, la cuenta es otra');
   assert.equal(await entrar('beto'), beto);

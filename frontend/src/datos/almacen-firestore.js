@@ -63,19 +63,33 @@ export async function eliminar(id, uid) {
 /** Marca que hace que las reglas rechacen programas nuevos mientras se elimina la cuenta. */
 const marca = (F, db, uid) => F.doc(db, 'usuarios', uid, 'estado', 'eliminacion');
 
-/** Vuelve a permitir que la cuenta guarde, si al final no se pudo eliminar. */
-export async function reabrir(uid) {
+/**
+ * Deja de aceptar programas en la cuenta, antes de eliminarla: otra pestaña puede
+ * tener escrituras pendientes, y su sesión dura hasta una hora. `operacion`
+ * identifica a quien la cierra; falla si otro dispositivo ya la está eliminando.
+ */
+export async function cerrarCuenta(uid, operacion) {
   const {db, F} = await conectar();
-  await F.deleteDoc(marca(F, db, uid));
+  try {
+    await F.setDoc(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion});
+  } catch (err) {
+    if (err.code !== 'permission-denied') throw err;
+    throw new Error('Tu cuenta ya se está eliminando desde otra pestaña o dispositivo. Espera unos minutos.');
+  }
 }
 
-/**
- * Elimina todos los programas del usuario `uid` y no deja guardar más: otra
- * pestaña puede tener escrituras pendientes, y su sesión dura hasta una hora.
- */
+/** Vuelve a aceptar programas, si fue `operacion` la que cerró la cuenta y no se pudo eliminar. */
+export async function reabrirCuenta(uid, operacion) {
+  const {db, F} = await conectar();
+  const ref = marca(F, db, uid);
+  await F.runTransaction(db, async t => {
+    if ((await t.get(ref)).data()?.por === operacion) t.delete(ref);
+  });
+}
+
+/** Elimina todos los programas del usuario `uid`. Antes hay que cerrar la cuenta. */
 export async function eliminarTodo(uid) {
   const {db, F} = await conectar();
-  await F.setDoc(marca(F, db, uid), {desde:F.serverTimestamp()});
   const programas = F.query(F.collection(db, 'usuarios', uid, 'guardados'), F.limit(MAX_LOTE));
   // Un lote admite hasta MAX_LOTE: se repite hasta leer vacío.
   for (;;) {

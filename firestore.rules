@@ -30,10 +30,14 @@ service cloud.firestore {
     }
 
     match /usuarios/{uid}/estado/eliminacion {
+      // `por` identifica la operación: solo una a la vez, salvo que lleve cinco
+      // minutos sin terminar, y cada una retira solo su propia marca.
+      allow get, delete: if esDueno(uid);
       allow create, update: if esDueno(uid)
-        && request.resource.data.keys().hasOnly(['desde'])
-        && request.resource.data.desde == request.time;
-      allow delete: if esDueno(uid);
+        && request.resource.data.keys().hasOnly(['desde', 'por'])
+        && request.resource.data.desde == request.time
+        && request.resource.data.por is string && request.resource.data.por.size() <= 50
+        && (resource == null || request.time > resource.data.desde + duration.value(5, 'm'));
     }
 
     match /usuarios/{uid}/guardados/{id} {

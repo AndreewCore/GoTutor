@@ -13,7 +13,7 @@ import {
 } from './nube/firebase.js';
 import {esCancelacion, mensajeNube} from './nube/errores.js';
 import {route} from './router.js';
-import {descargar, plural} from './util.js';
+import {descargar, esc, nuevoId, plural} from './util.js';
 
 // Recuerda que aquí hubo una sesión, para no descargar Firebase a quien nunca la inició.
 const SESION_KEY = 'gotutor.sesion';
@@ -181,22 +181,25 @@ export function ofrecerEliminar() {
 /** Elimina los programas y después la cuenta `uid`: al revés, ya no habría permiso para borrarlos. */
 async function eliminarCuenta(uid) {
   if (uid !== usuarioActual().uid) return;
-  let mensaje = 'Tu cuenta no se eliminó';
+  const operacion = nuevoId();
+  let empezo = false;
   try {
     const usuario = await confirmarIdentidad();
     toast('Eliminando tu cuenta…');
     try {
+      await almacenFirestore.cerrarCuenta(uid, operacion);
+      empezo = true;
       await almacenFirestore.eliminarTodo(uid);
-      mensaje = 'Tus programas se eliminaron, pero la cuenta no';
       await eliminarUsuario(usuario);
     } catch (err) {
-      await almacenFirestore.reabrir(uid).catch(console.error);
+      await almacenFirestore.reabrirCuenta(uid, operacion).catch(console.error);
       throw err;
     }
   } catch (err) {
     if (esCancelacion(err)) return;
     await recargar();
-    toast(`${mensaje}: ${mensajeNube(err)}`, 'Sesión');
+    if (empezo) avisarIncompleta(uid, err);
+    else toast(mensajeNube(err), 'Sesión');
     return;
   }
   await cambiarSesion(null);
@@ -207,4 +210,16 @@ async function eliminarCuenta(uid) {
   }
   route();
   toast('Tu cuenta se eliminó');
+}
+
+/** La eliminación se cortó a la mitad: dice qué pudo perderse y deja reintentar. */
+function avisarIncompleta(uid, err) {
+  openModal({
+    title:'Tu cuenta no se eliminó del todo',
+    body:`<p>${esc(mensajeNube(err))}</p><p>Algunos de tus programas, o todos, ya pudieron borrarse. En Guardados están los que quedan. Reintenta para terminar.</p>`,
+    actions:[
+      {label:'Dejarlo así', cls:'ghost', run:closeModal},
+      {label:'Reintentar', cls:'danger', submit:true, run:() => { closeModal(); eliminarCuenta(uid); }}
+    ]
+  });
 }
