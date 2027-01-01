@@ -209,9 +209,13 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .ar-barra{flex:none;display:flex;align-items:center;gap:6px;padding:8px 12px;border-bottom:1px dashed var(--line)}
 .ar-barra .btn{flex:none}
 .hueco{flex:1}
+.ar-barra .corto{display:none}
 .ico{width:16px;height:1.45em;display:block;fill:none;stroke:currentColor;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round}
 .conmutador{display:flex}
-.conmutador .btn:first-child{border-radius:999px 0 0 999px;border-right-width:0}
+.conmutador .btn{border-radius:0}
+.conmutador .btn:not(:last-child){margin-right:-2px}
+.conmutador .btn[aria-pressed="true"]{position:relative}
+.conmutador .btn:first-child{border-radius:999px 0 0 999px}
 .conmutador .btn:last-child{border-radius:0 999px 999px 0}
 .ar-barra .btn[aria-pressed="true"]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
 .ar-mas{position:relative}
@@ -227,6 +231,23 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .ar-lienzo:active{cursor:grabbing}
 .ar-lienzo:focus{outline:none}
 .ar-lienzo:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+/* Cajas anidadas. El relleno de abajo deja sitio a la explicación. */
+.ar-cajas{flex:1;min-width:0;overflow:auto;padding:12px 12px 84px}
+.caja{display:flex;flex-wrap:wrap;align-items:center;gap:5px;flex:1 1 100%;min-width:min-content;padding:5px 8px 8px;border:var(--bw) solid var(--line);border-radius:12px;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.caja.fila{flex:0 1 auto}
+.caja .cab{flex:1 1 100%;display:flex;align-items:center;gap:6px}
+.caja .nm{padding:2px 4px;border:0;border-radius:6px;background:none;font:600 13px var(--f-code);color:var(--sx-kw);text-align:left;white-space:nowrap;cursor:pointer}
+.caja .nd{color:var(--sx-str)}
+.caja .pl{width:24px;height:24px;padding:0;border:0;border-radius:50%;background:radial-gradient(circle,var(--accent) 8px,transparent 8.5px);color:var(--accent-ink);font:600 14px/1 var(--f-code);cursor:pointer}
+.caja .tx{min-height:26px;padding:2px 7px;border:1px solid var(--line);border-radius:6px;background:var(--surface-2);font:600 13px var(--f-code);white-space:pre;cursor:pointer}
+.caja .tx:hover,.caja .tx.hl{background:var(--hl)}
+.caja.camino{border-color:var(--accent)}
+.caja.sel{border-color:var(--accent);background:var(--surface-2)}
+.caja.sel > .cab > .nm,.caja .tx.sel{background:var(--sun);color:var(--sun-ink)}
+.caja.sel > .cab .nd{color:var(--sun-ink)}
+.caja.bad{border-color:var(--err)}
+.caja.bad > .cab > .nm,.caja.bad > .cab .nd{color:var(--err)}
+.caja.bad.sel > .cab > .nm,.caja.bad.sel > .cab .nd{color:var(--sun-ink)}
 /* Encima del dibujo y sin tapar sus gestos: solo los botones reciben el puntero. */
 .ar-pie{position:absolute;inset:auto 10px 10px;display:flex;align-items:flex-end;gap:10px;pointer-events:none}
 .ar-info{margin:0;padding:6px 12px;font-size:13px;color:var(--ink);background:var(--surface-2);border:1px solid var(--line);border-radius:12px;overflow-wrap:anywhere}
@@ -255,10 +276,13 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 .an .plegar rect{fill:none;stroke:none;pointer-events:all}
 .plegar circle{fill:var(--accent);stroke:var(--surface);stroke-width:1.5}
 .plegar path{stroke:var(--accent-ink);stroke-width:2}
+@container (max-width:530px){
+  .ar-barra .largo{display:none}
+  .ar-barra .corto{display:inline}
+}
 @container (max-width:470px){
   .ar-barra{gap:4px;padding:8px}
-  .ar-barra .btn{padding:4px 9px}
-  .ar-barra .largo{display:none}
+  .ar-barra .btn{padding:4px 7px}
   /* La explicación pasa encima del zoom, a todo el ancho. */
   .ar-pie{flex-direction:column;align-items:stretch;gap:6px}
   .ar-zoom{margin-left:auto}
@@ -452,7 +476,7 @@ main{flex:1;min-height:0;overflow:auto;position:relative}
 }
 /* Sin ligaduras: el alumno debe ver '>=' o '++' tal como los lee el lexer.
    Va al final porque el atajo `font` restablece font-variant-ligatures. */
-pre,textarea,.an text,.ar-info code,.ed-code *,.gutter,.ttype,.tbl td.m,.ast,.ast *{font-variant-ligatures:none!important;font-feature-settings:"liga" 0,"calt" 0!important}
+pre,textarea,.an text,.caja button,.ar-info code,.ed-code *,.gutter,.ttype,.tbl td.m,.ast,.ast *{font-variant-ligatures:none!important;font-feature-settings:"liga" 0,"calt" 0!important}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
 }

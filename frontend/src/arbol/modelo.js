@@ -152,6 +152,25 @@ export function abiertosIniciales(modelo, {ancho, filas, todos = false}) {
   return abiertos;
 }
 
+/** Dice si el código de un nodo ocupa más de una línea. */
+export function ocupaVariasLineas(n, tokens) {
+  return n.desde !== null && tokens[n.desde].linea < finDeToken(tokens[n.hasta]).linea;
+}
+
+/** Cajas abiertas al empezar: por niveles, hasta `max` elementos y `niveles` de hondo. */
+export function cajasIniciales(modelo, {max, niveles, todos = false}) {
+  const abiertas = new Set(), cola = [0];
+  let visibles = 1;
+  for (let i = 0; i < cola.length; i++) {
+    const n = modelo.nodos[cola[i]], hijos = hijosVisibles(modelo, n.id, todos);
+    if (!hijos.length || (n.id !== 0 && (visibles + hijos.length > max || n.nivel >= niveles))) continue;
+    abiertas.add(n.id);
+    visibles += hijos.length;
+    for (const h of hijos) if (modelo.nodos[h].hijos.length) cola.push(h);
+  }
+  return abiertas;
+}
+
 /** Grupos de hermanos cuyos rangos se cruzan, como a y b en `var a, b = 1, 2`. */
 function cruces(modelo, hermanos) {
   const grupos = [];

@@ -1,6 +1,6 @@
 /**
  * Árbol interactivo de la fase sintáctica: SVG de izquierda a derecha con zoom y ramas plegables,
- * lista accesible, enlace con el código y construcción paso a paso.
+ * cajas anidadas, lista accesible, enlace con el código y construcción paso a paso.
  *
  * Solo hay un árbol en pantalla a la vez, así que el estado es del módulo.
  */
@@ -10,12 +10,14 @@ import {ui} from '../estado.js';
 import {$, esc} from '../util.js';
 import {nodoSVG, ramasSVG, svgCompleto} from './dibujo.js';
 import {apagar, iluminar, revelar, revelarIluminado} from './enlace.js';
-import {ALTO, FILA, abiertosIniciales, ancestros, construccion, crearModelo, distribuir, recortar, recorrer, textoDe, tokenEn} from './modelo.js';
+import {ALTO, FILA, abiertosIniciales, ancestros, cajasIniciales, construccion, crearModelo, distribuir, hijosVisibles, ocupaVariasLineas, recortar, recorrer, textoDe, tokenEn} from './modelo.js';
 
 const CLAVE_MODO = 'gotutor.arbol.modo';
 const CLAVE_TOKENS = 'gotutor.arbol.tokens';
 const ZOOM_MIN = .25, ZOOM_MAX = 2.5;
 const MARGEN = 12;
+// Más niveles de cajas dejarían el código sin ancho; los demás se abren a mano.
+const CAJAS = {max:300, niveles:12};
 
 const ICONO = {
   ampliar:'M9 3H3v6M15 3h6v6M9 21H3v-6M15 21h6v-6',
@@ -41,7 +43,7 @@ function estadoDe(data) {
   if (!estados.has(data)) {
     const modelo = crearModelo(data.ast, data.tokens);
     // `abiertos` se decide al dibujar, con el tamaño del panel; `tocado` avisa de que el alumno ya movió el árbol.
-    estados.set(data, {modelo, abiertos:null, todos:local.get(CLAVE_TOKENS, '') === 'todos', tocado:false, sel:null, activo:0, encuadre:null, pasos:null, pendiente:false});
+    estados.set(data, {modelo, abiertos:null, cajas:null, todos:local.get(CLAVE_TOKENS, '') === 'todos', tocado:false, sel:null, activo:0, encuadre:null, pasos:null, pendiente:false});
   }
   return estados.get(data);
 }
@@ -55,12 +57,12 @@ function estadoDe(data) {
 export function montarArbol(data, code, archivo = 'main.go') {
   desmontarArbol();
   if (!data?.ast || !data.tokens) return;
-  v = {e:estadoDe(data), code, archivo, raiz:$('#view [data-arbol]'), timer:null};
+  v = {e:estadoDe(data), code, archivo, raiz:$('#view [data-arbol]')};
   if (v.raiz) {
     v.raiz.addEventListener('click', alPulsar);
     v.raiz.addEventListener('input', ev => { if (ev.target.matches('.paso')) irAPaso(+ev.target.value); });
-    // En la lista, la selección sigue al foco igual que en el dibujo.
-    v.raiz.addEventListener('focusin', ev => { if (ev.target.matches('summary, .leaf')) elegir(+ev.target.dataset.n, 'teclado'); });
+    // En la lista y en las cajas, la selección sigue al foco igual que en el dibujo.
+    v.raiz.addEventListener('focusin', ev => { if (ev.target.matches('summary, .leaf, .ar-cajas .nm, .ar-cajas .tx')) elegir(+ev.target.closest('[data-n]').dataset.n, 'teclado'); });
     armar();
   }
   repintarEnlace();
@@ -69,7 +71,6 @@ export function montarArbol(data, code, archivo = 'main.go') {
 /** Suelta lo que sigue vivo fuera del HTML del árbol; el router lo llama al cambiar de vista. */
 export function desmontarArbol() {
   if (!v) return;
-  detener();
   cerrarMenu();
   v.observador?.disconnect();
   apagar('sel');
@@ -85,22 +86,39 @@ export function repintarEnlace() {
   iluminar('sel', v.e.modelo.tokens, nodo(id).desde, nodo(id).hasta);
 }
 
-const modo = () => local.get(CLAVE_MODO, 'svg') === 'lista' ? 'lista' : 'svg';
+/** Vista elegida: svg, cajas o lista. */
+function modo() {
+  const m = local.get(CLAVE_MODO, 'svg');
+  return m === 'lista' || m === 'cajas' ? m : 'svg';
+}
 
-/** Dibuja los controles y el árbol (o la lista) dentro de su panel. */
+/** Dibuja los controles y el árbol (en dibujo, cajas o lista) dentro de su panel. */
 function armar() {
-  detener();
   cerrarMenu();
   v.observador?.disconnect();
   v.arrastro = false;
   const {e} = v, {pasos} = e;
-  const lista = modo() === 'lista';
+  const cual = pasos ? 'svg' : modo();
+  const opcion = (m, texto) => botonHTML(m, texto, `aria-pressed="${cual === m}"`);
   const conmutador = `<div class="conmutador" role="group" aria-label="Forma de ver el árbol">
-    ${botonHTML('svg', 'Dibujo', `aria-pressed="${!lista}"`)}${botonHTML('lista', 'Lista', `aria-pressed="${lista}"`)}</div>`;
+    ${opcion('svg', 'Dibujo')}${opcion('cajas', 'Cajas')}${opcion('lista', 'Lista')}</div>`;
+  const mas = `<div class="ar-mas">${botonHTML('menu', 'Más', 'aria-expanded="false"')}</div>`;
+  v.lienzo = v.camara = v.cajas = null;
+  v.colores = categoriasPorPosicion(v.code);
   // En el Cuaderno cada panel ya usa todo el ancho de la página.
   const ampliar = $('.l2-body') ? botonHTML('ampliar', iconoHTML('ampliar'), `aria-pressed="${ui.arbolAmplio}" aria-label="Ampliar el árbol" title="Ampliar el árbol"`) : '';
-  if (lista) {
-    v.lienzo = v.camara = null;
+  if (cual === 'cajas') {
+    v.raiz.innerHTML = `<div class="ar-barra">${conmutador}<span class="hueco"></span>${ampliar}${mas}</div>
+      <div class="ar-marco"><div class="ar-cajas" role="group" aria-label="Árbol sintáctico en cajas anidadas"></div><div class="ar-pie"><p class="ar-info"></p></div></div>`;
+    v.cajas = $('.ar-cajas', v.raiz);
+    e.cajas ??= cajasIniciales(e.modelo, {...CAJAS, todos:e.todos});
+    destapar(e.activo);
+    dibujarCajas();
+    informar();
+    marcarCajas();
+    return;
+  }
+  if (cual === 'lista') {
     v.raiz.innerHTML = `<div class="ar-barra">${conmutador}<span class="hueco"></span>${ampliar}</div><div class="ast">${listaHTML()}</div><p class="ar-info"></p>`;
     marcarLista();
     informar();
@@ -108,17 +126,15 @@ function armar() {
   }
   const zoom = `<div class="ar-zoom">${botonHTML('menos', '−', 'aria-label="Alejar"')}${botonHTML('mas', '+', 'aria-label="Acercar"')}${botonHTML('ajustar', 'Ajustar')}</div>`;
   const barra = pasos
-    ? `${botonHTML('anterior', iconoHTML('anterior'), 'aria-label="Paso anterior"')}${botonHTML('reproducir', 'Reproducir')}${botonHTML('siguiente', iconoHTML('siguiente'), 'aria-label="Paso siguiente"')}
+    ? `${botonHTML('anterior', iconoHTML('anterior'), 'aria-label="Paso anterior"')}${botonHTML('siguiente', iconoHTML('siguiente'), 'aria-label="Paso siguiente"')}
        <input type="range" class="paso" min="0" max="${pasos.orden.length - 1}" value="${pasos.i}" aria-label="Paso de la construcción">${botonHTML('terminar', 'Terminar')}`
-    : `${conmutador}${botonHTML('construir', '<span>Construir<span class="largo"> paso a paso</span></span>')}<span class="hueco"></span>${ampliar}
-       <div class="ar-mas">${botonHTML('menu', 'Más', 'aria-expanded="false"')}</div>`;
+    : `${conmutador}${botonHTML('construir', '<span class="largo">Construir paso a paso</span><span class="corto" aria-hidden="true">Pasos</span>', 'aria-label="Construir paso a paso"')}<span class="hueco"></span>${ampliar}${mas}`;
   v.raiz.innerHTML = `<div class="ar-barra">${barra}</div>
     <div class="ar-marco"><svg class="ar-lienzo" role="tree" tabindex="0" aria-orientation="vertical" aria-label="Árbol sintáctico. Flechas para moverte, Intro para plegar o abrir."><g class="ar-camara"></g></svg>
       <div class="ar-pie"><p class="ar-info"></p>${zoom}</div></div>`;
   v.lienzo = $('.ar-lienzo', v.raiz);
   v.camara = $('.ar-camara', v.raiz);
   v.pie = $('.ar-pie', v.raiz);
-  v.colores = categoriasPorPosicion(v.code);
   v.zona = null;
   conectarLienzo();
   informar();
@@ -158,11 +174,15 @@ function abrirInicial() {
   v.e.abiertos = abiertosIniciales(v.e.modelo, {ancho:w - 2 * MARGEN, filas, todos:v.e.todos});
 }
 
+/** Ramas abiertas de la vista actual: en cajas cabe más código, así que lleva las suyas. */
+const ramas = () => v.cajas ? v.e.cajas : v.e.abiertos;
+
 /** Deja a la vista un nodo: abre las ramas que lo esconden. Devuelve si algo cambió. */
 function destapar(id) {
   const {e} = v;
-  const tapan = ancestros(e.modelo, id).filter(a => !e.abiertos.has(a));
-  tapan.forEach(a => e.abiertos.add(a));
+  const abiertos = ramas();
+  const tapan = ancestros(e.modelo, id).filter(a => !abiertos.has(a));
+  tapan.forEach(a => abiertos.add(a));
   const oculto = nodo(id).auto && !e.todos;
   if (oculto) e.todos = true;
   return tapan.length > 0 || oculto;
@@ -324,6 +344,50 @@ function marcarLista() {
   revelar(el, el.closest('.pb'));
 }
 
+/* ---------- Cajas anidadas ---------- */
+
+/** Dibuja cada nodo como una caja alrededor de su código. */
+function dibujarCajas() {
+  const {modelo, cajas, todos} = v.e, {nodos, tokens} = modelo;
+  const item = (id, enFila) => {
+    const n = nodos[id], bad = n.error ? ' bad' : '';
+    if (n.lexema !== undefined) {
+      const color = v.colores.get(`${n.linea}:${n.columna}`) || 'op';
+      return `<button type="button" class="tx k-${color}${bad}" id="ar-${id}" data-n="${id}" title="${esc(n.tipoToken)}">${esc(recortar(n.lexema, 40))}</button>`;
+    }
+    const abierta = cajas.has(id), hijos = abierta ? hijosVisibles(modelo, id, todos) : [];
+    // Lo que cabe en una línea de código se lee en una línea de cajas.
+    const varias = ocupaVariasLineas(n, tokens);
+    const plegar = n.hijos.length
+      ? `<button type="button" class="pl" data-plegar="${id}" aria-expanded="${abierta}" aria-label="Abrir ${esc(nombre(n))}">${abierta ? '−' : '+'}</button>` : '';
+    return `<div class="caja${enFila ? ' fila' : ''}${bad}" id="ar-${id}" data-n="${id}"><div class="cab"><button type="button" class="nm">${esc(n.tipo)}${n.dato && !hijos.length ? ` <span class="nd">${esc(recortar(n.dato, 40))}</span>` : ''}</button>${plegar}</div>${hijos.map(h => item(h, !varias)).join('')}</div>`;
+  };
+  v.cajas.innerHTML = item(0, false);
+}
+
+/** Marca en las cajas el nodo elegido y su camino a la raíz. */
+function marcarCajas() {
+  v.cajas.querySelectorAll('.sel, .camino').forEach(el => el.classList.remove('sel', 'camino'));
+  const {sel, modelo} = v.e;
+  if (sel === null) return;
+  const el = $(`#ar-${sel}`, v.cajas);
+  el.classList.add('sel');
+  ancestros(modelo, sel).forEach(a => $(`#ar-${a}`, v.cajas).classList.add('camino'));
+  revelar($('.nm', el) || el, v.cajas);
+}
+
+/** Cambia qué cajas se ven, sin perder la selección ni el foco. */
+function cambiarCajas(cambio) {
+  const {e} = v;
+  cambio();
+  const visible = id => ancestros(e.modelo, id).every(a => e.cajas.has(a)) && (e.todos || !nodo(id).auto);
+  // Si lo elegido quedó dentro de una caja plegada, pasa a la que lo contiene.
+  let id = e.sel;
+  while (id !== null && !visible(id)) id = nodo(id).padre;
+  dibujarCajas();
+  if (id !== e.sel) elegir(id, 'lista'); else marcarCajas();
+}
+
 /* ---------- Selección ---------- */
 
 /**
@@ -341,7 +405,10 @@ function elegir(id, origen) {
     dibujar();
   } else {
     e.pendiente = true;
-    if (v.raiz) marcarLista();
+    if (v.cajas) {
+      if (destapar(id)) dibujarCajas();
+      marcarCajas();
+    } else if (v.raiz) marcarLista();
   }
   repintarEnlace();
   if (origen !== 'codigo') revelarIluminado('sel');
@@ -363,7 +430,7 @@ export function elegirToken(t, origen = 'tabla') {
 
 /** Ilumina de paso el nodo o el código bajo el cursor. Devuelve si el elemento era del árbol o del código. */
 export function previsualizar(el) {
-  v?.camara?.querySelectorAll('.hl').forEach(n => n.classList.remove('hl'));
+  v?.raiz?.querySelectorAll('.hl').forEach(n => n.classList.remove('hl'));
   apagar('hl');
   if (!v) return false;
   const caja = el.closest('[data-n]'), pieza = !caja && el.closest('.nb-code .tk');
@@ -387,7 +454,7 @@ function informar(origen) {
   if (!caja) return;
   const {modelo, sel, pasos} = v.e;
   // Con las flechas, el lector de pantalla ya anuncia el nodo activo.
-  caja.setAttribute('aria-live', origen === 'teclado' || v.timer ? 'off' : 'polite');
+  caja.setAttribute('aria-live', origen === 'teclado' ? 'off' : 'polite');
   // Reescribir lo mismo haría que el lector de pantalla lo repita.
   const decir = html => {
     if (caja.dataset.html !== html) { caja.innerHTML = html; caja.dataset.html = html; }
@@ -433,8 +500,13 @@ function plegando(ancla, cambio) {
 
 /** Abre o cierra una rama. */
 function alternar(id) {
-  const {abiertos} = v.e;
+  const abiertos = ramas();
   if (!nodo(id).hijos.length) return;
+  if (v.cajas) {
+    cambiarCajas(() => { if (!abiertos.delete(id)) abiertos.add(id); });
+    $(`[data-plegar="${id}"]`, v.cajas).focus({preventScroll:true});
+    return;
+  }
   plegando(id, () => { if (!abiertos.delete(id)) abiertos.add(id); });
 }
 
@@ -464,36 +536,15 @@ function seguirPaso() {
   $('.paso', v.raiz).setAttribute('aria-valuetext', `Paso ${pasos.i + 1} de ${pasos.orden.length}: ${nombre(nodo(v.e.activo))}`);
 }
 
-/** Va al paso `i`; se detiene al llegar al último. */
-function irAPaso(i, reproduciendo = false) {
+/** Va al paso `i`, sin pasarse del primero ni del último. */
+function irAPaso(i) {
   const {pasos} = v.e;
-  if (!reproduciendo) detener();
   pasos.i = limitar(i, 0, pasos.orden.length - 1);
-  if (pasos.i === pasos.orden.length - 1) detener();
   informar();
   seguirPaso();
   dibujar();
   repintarEnlace();
   revelarIluminado('sel');
-}
-
-/** Reproduce los pasos solos; con muchos, más rápido. */
-function reproducir() {
-  const {pasos} = v.e;
-  if (v.timer) return detener();
-  const ultimo = pasos.i === pasos.orden.length - 1;
-  v.timer = setInterval(() => irAPaso(pasos.i + 1, true), limitar(36000 / pasos.orden.length, 250, 900));
-  $('[data-ar="reproducir"]', v.raiz).textContent = 'Pausar';
-  if (ultimo) irAPaso(0, true);
-}
-
-/** Detiene la reproducción. */
-function detener() {
-  if (!v?.timer) return;
-  clearInterval(v.timer);
-  v.timer = null;
-  const b = $('[data-ar="reproducir"]', v.raiz);
-  if (b) b.textContent = 'Reproducir';
 }
 
 /** Vuelve al árbol normal con la rama construida elegida. */
@@ -533,11 +584,11 @@ function alPulsar(ev) {
     if (accion !== 'menu' && v.menu) { cerrarMenu(); $('[data-ar="menu"]', v.raiz).focus(); }
     ({
       menu:() => v.menu ? cerrarMenu() : abrirMenu(), ampliar, tokens:alternarTokens,
-      svg:() => cambiarModo('svg'), lista:() => cambiarModo('lista'),
+      svg:() => cambiarModo('svg'), cajas:() => cambiarModo('cajas'), lista:() => cambiarModo('lista'),
       mas:() => acercar(1.3), menos:() => acercar(1 / 1.3), ajustar,
-      abrir:() => plegando(0, () => { e.abiertos = new Set(recorrer(e.modelo, 0).filter(id => nodo(id).hijos.length)); }),
-      resumir:() => { plegando(0, abrirInicial); encuadrarInicio(); e.tocado = false; },
-      construir, exportar, terminar, reproducir,
+      abrir:abrirTodo,
+      resumir:() => { if (v.cajas) return cambiarCajas(() => { e.cajas = cajasIniciales(e.modelo, {...CAJAS, todos:e.todos}); }); plegando(0, abrirInicial); encuadrarInicio(); e.tocado = false; },
+      construir, exportar, terminar,
       anterior:() => irAPaso(e.pasos.i - 1), siguiente:() => irAPaso(e.pasos.i + 1)
     })[accion]();
     return;
@@ -561,7 +612,7 @@ function abrirMenu() {
   boton.insertAdjacentHTML('afterend', `<ul class="ar-menu">
     ${item('abrir', 'Abrir todo')}${item('resumir', 'Resumir')}
     ${item('tokens', `Mostrar los <code>;</code> automáticos<span class="ck">${v.e.todos ? '✓' : ''}</span>`, `aria-pressed="${v.e.todos}"`)}
-    ${item('exportar', 'Exportar SVG')}</ul>`);
+    ${v.cajas ? '' : item('exportar', 'Exportar SVG')}</ul>`);
   boton.setAttribute('aria-expanded', 'true');
   v.menu = new AbortController();
   const {signal} = v.menu;
@@ -580,10 +631,18 @@ function cerrarMenu() {
   $('[data-ar="menu"]', v.raiz)?.setAttribute('aria-expanded', 'false');
 }
 
+/** Abre todas las ramas de la vista actual. */
+function abrirTodo() {
+  const {e} = v, todas = new Set(recorrer(e.modelo, 0).filter(id => nodo(id).hijos.length));
+  if (v.cajas) cambiarCajas(() => { e.cajas = todas; });
+  else plegando(0, () => { e.abiertos = todas; });
+}
+
 /** Muestra u oculta los ';' que inserta el lexer, y recuerda la elección. */
 function alternarTokens() {
   const {e} = v;
   local.set(CLAVE_TOKENS, e.todos ? '' : 'todos');
+  if (v.cajas) return cambiarCajas(() => { e.todos = !e.todos; });
   plegando(0, () => { e.todos = !e.todos; });
   // Un ';' que se oculta no puede seguir elegido.
   if (e.sel !== null && nodo(e.sel).auto && !e.todos) elegir(nodo(e.sel).padre, 'dibujo');
@@ -596,7 +655,7 @@ function ampliar() {
   $('[data-ar="ampliar"]', v.raiz).setAttribute('aria-pressed', ui.arbolAmplio);
 }
 
-/** Cambia entre dibujo y lista, y recuerda la elección. */
+/** Cambia entre dibujo, cajas y lista, y recuerda la elección. */
 function cambiarModo(m) {
   local.set(CLAVE_MODO, m);
   armar();
@@ -620,7 +679,7 @@ function alTeclear(ev) {
   if (e.pasos) {
     Object.assign(teclas, {
       ArrowRight:() => irAPaso(e.pasos.i + 1), ArrowLeft:() => irAPaso(e.pasos.i - 1),
-      Home:() => irAPaso(0), End:() => irAPaso(e.pasos.orden.length - 1), ' ':reproducir, Escape:terminar
+      Home:() => irAPaso(0), End:() => irAPaso(e.pasos.orden.length - 1), Escape:terminar
     });
   } else {
     Object.assign(teclas, {
