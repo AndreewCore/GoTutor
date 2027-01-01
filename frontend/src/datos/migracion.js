@@ -41,7 +41,7 @@ async function pasarTodos(uid) {
         // Un intento anterior subió otra versión, que pudo cambiar en la nube: esta va aparte.
         p = almacenLocal.conIdNube(local, true);
         if (!p) continue;
-        await subir();
+        if (!await subir()) throw errorDeConflicto();
       }
       // Otra pestaña pudo editarlo durante la subida: esa versión todavía no está en la nube.
       const actual = await buscarLocal(local);

@@ -60,7 +60,7 @@ function openSaveModal(after) {
   const doSave = async asCopy => {
     // Una recarga con el diálogo abierto pudo traer otra versión: se vuelve a preguntar, ya con el aviso.
     const actual = guardadoDelBorrador();
-    if (existing && !asCopy && !(actual && mismosArchivos(actual.files, existing.files))) { openSaveModal(after); return; }
+    if (existing && !asCopy && !(actual && actual.name === existing.name && mismosArchivos(actual.files, existing.files))) { openSaveModal(after); return; }
     const name = ($('#save-name').value.trim() || def).slice(0, 80);
     const now = Date.now();
     const files = cloneFiles(d.files);

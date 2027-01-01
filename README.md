@@ -31,7 +31,8 @@ GoTutor/
 │   ├── bitacora.py           escribe los logs de cada fase en logs/
 │   ├── trabajador.py         proceso hijo: analiza un programa con límites y termina
 │   ├── aislamiento.py        lanza ese proceso y reparte los cupos
-│   ├── tasa.py               límite de peticiones por IP
+│   ├── tasa.py               límite de peticiones por IP y por cuenta
+│   ├── identidad.py          reconoce la cuenta por su token de Firebase
 │   ├── app.py                API Flask (POST /api/analizar)
 │   ├── probar_lexico.py      corre solo el léxico sobre un .go y deja su log
 │   ├── probar_sintactico.py  corre el sintáctico sobre un .go y deja su log
@@ -104,6 +105,8 @@ modelo del [árbol interactivo](#árbol-interactivo). Las cuentas se prueban con
   de tamaño y cabeceras de seguridad), JSON que lee la interfaz y logs.
 - `test_aislamiento.py`, `test_tasa.py`: los límites del proceso hijo, los cupos,
   el límite por IP y una batería de entradas hostiles que pasa por la API real.
+- `test_identidad.py`: tokens de sesión firmados con una clave de prueba: vencidos,
+  alterados, de otro proyecto o sin firma.
 - `test_imports.py`: falla si el analizador importa un módulo fuera de la lista
   permitida o usa `eval`, `exec` o un proceso.
 - `test_probar.py`: los scripts `probar_*.py` escriben solo el log de su fase
@@ -346,8 +349,9 @@ que hay que evitar es que una entrada agote el servidor.
   10 s. En Windows solo se aplica ese último límite.
 - **Topes.** 100 000 caracteres, 20 000 tokens, 1000 niveles de anidamiento, 100
   errores mostrados por fase y 4 MB de respuesta.
-- **Turnos.** 4 análisis a la vez, 2 por IP, con una cola corta, y 60 por minuto y por IP. Las cuentas
-  se llevan en la memoria de cada proceso del servidor: con varias instancias hace
+- **Turnos.** 4 análisis a la vez, 2 por cuenta
+  (o por IP, sin sesión), con una cola corta. 60 por minuto y por IP, y otros 60 por
+  cuenta aunque cambie de IP. Estos números se llevan en la memoria de cada proceso del servidor: con varias instancias hace
   falta además un límite global en la plataforma.
 - **Cabeceras.** Content-Security-Policy sin código en línea, entre otras. Las pone
   Flask: si otro servidor entrega el frontend, debe repetirlas.
@@ -357,7 +361,8 @@ que hay que evitar es que una entrada agote el servidor.
 | `GOTUTOR_LOGS` | `1` escribe los logs de abajo | `1` con `python app.py`; apagado con `app:app` |
 | `GOTUTOR_PROXIES` | Cuántos proxies de confianza hay delante, para leer la IP real | `0` |
 | `GOTUTOR_ANALISIS_POR_MINUTO` | Límite por IP | `60` |
-| `GOTUTOR_FIREBASE_PROYECTO` | Id del proyecto de Firebase; permite el [inicio de sesión](#cuentas-y-nube) en las cabeceras | vacío |
+| `GOTUTOR_ANALISIS_POR_CUENTA` | Límite por cuenta, además del de IP | `60` |
+| `GOTUTOR_FIREBASE_PROYECTO` | Id del proyecto de Firebase; permite el [inicio de sesión](#cuentas-y-nube) en las cabeceras y verifica los tokens | vacío |
 
 ## Árbol interactivo
 
@@ -465,7 +470,7 @@ Los estados posibles son `ok`, `error`, `pendiente` (una fase anterior falló),
 máximos es un `error` normal de su fase.
 
 Si no hay resultado, responde `{"error": "mensaje para el alumno"}` con uno de
-estos códigos: 400 (petición mal formada), 413 (código demasiado grande), 422 (el
+estos códigos: 400 (petición mal formada), 401 (token de sesión vencido o alterado), 413 (código demasiado grande), 422 (el
 análisis pasó el tiempo, la memoria o el tamaño de respuesta), 429 (demasiadas
 peticiones) o 503 (sin cupo). Los dos últimos traen `Retry-After`.
 
@@ -494,12 +499,21 @@ programas y, al final, la cuenta, porque sin ella ya no habría permiso para lo
 primero. El [aviso de privacidad](frontend/src/vistas/privacidad.js) está en
 `#privacidad`: si cambia qué se guarda o adónde se envía, hay que actualizarlo.
 
+Con sesión, cada análisis lleva el token de Firebase en `Authorization: Bearer`.
+`backend/identidad.py` comprueba su firma con las claves públicas de Google, así que
+el servidor no necesita una clave de servicio. Un token vale hasta que vence, una
+hora como máximo, aunque la sesión se cierre o la cuenta se elimine antes.
+
 ### Probar sin un proyecto de Firebase
 
 Los emuladores necesitan Java 25 o posterior. Copia `frontend/.env.example` a
 `frontend/.env.local`, pon `VITE_FIREBASE_EMULADOR=1`, `demo-gotutor` como
 `VITE_FIREBASE_PROJECT_ID` y cualquier texto en las otras tres. Luego, en
-`frontend/`, `pnpm emuladores` en una terminal y `pnpm dev` en otra.
+`frontend/`, `pnpm emuladores` en una terminal y `pnpm dev` en otra. Para que Flask
+también verifique la sesión, arráncalo con
+`GOTUTOR_FIREBASE_PROYECTO=demo-gotutor FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`.
+Con esa segunda variable acepta tokens sin firma: por eso solo arranca si el proyecto
+empieza con `demo-`.
 
 `pnpm test:nube` levanta los emuladores y comprueba las reglas, el almacén y el
 paso de programas con el SDK real. No puede correr a la vez que `pnpm emuladores`.

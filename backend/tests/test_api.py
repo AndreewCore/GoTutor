@@ -12,7 +12,8 @@ import aislamiento
 import servicio
 from analizador.modelos import ErrorAnalisis, Nodo, Simbolo, Token
 import app as modulo_app
-from app import CABECERAS, MAX_CODIGO, MAX_CUERPO, app, limite
+from app import CABECERAS, MAX_CODIGO, MAX_CUERPO, app, limite, limite_cuenta
+from identidad import SesionInvalida, SinVerificar
 
 CODIGO = 'package main\n\nfunc main() {\n}\n'
 
@@ -79,6 +80,7 @@ class PruebasApi(unittest.TestCase):
     def setUp(self):
         self.cliente = app.test_client()
         limite.reiniciar()
+        limite_cuenta.reiniciar()
 
     def test_salud(self):
         self.assertTrue(self.cliente.get("/api/salud").json["ok"])
@@ -170,6 +172,50 @@ class PruebasApi(unittest.TestCase):
             self.assertGreaterEqual(int(pedir("1.1.1.1").headers["Retry-After"]), 1)
             self.assertEqual(pedir("2.2.2.2").status_code, 200)
             self.assertEqual(self.cliente.get("/api/salud").status_code, 200)
+
+    def pedir_con_token(self, token, ip="1.1.1.1"):
+        """Pide un análisis con ese token de sesión, desde `ip`."""
+        return self.cliente.post("/api/analizar", json={"codigo": ""}, environ_base={"REMOTE_ADDR": ip},
+                                 headers={"Authorization": f"Bearer {token}"})
+
+    def test_limite_por_cuenta(self):
+        """La cuenta tiene su propio límite aunque cambie de IP, y no gasta el de otra cuenta."""
+        with mock.patch.object(aislamiento, "analizar", return_value=b"{}") as analizar, \
+             mock.patch.object(modulo_app, "verificador") as verificador, \
+             mock.patch.object(limite_cuenta, "por_minuto", 2):
+            verificador.uid.side_effect = lambda token: token
+            estados = [self.pedir_con_token("ana", f"1.1.1.{i}").status_code for i in range(3)]
+            self.assertEqual(estados, [200, 200, 429])
+            self.assertIn("Retry-After", self.pedir_con_token("ana", "1.1.1.9").headers)
+            self.assertEqual(self.pedir_con_token("beto").status_code, 200)
+            self.assertEqual(analizar.call_args.args[3], "cuenta:beto")
+
+    def test_con_cuenta_sigue_el_limite_por_ip(self):
+        """Cambiar de cuenta o inventar tokens no esquiva el límite de la IP."""
+        with mock.patch.object(aislamiento, "analizar", return_value=b"{}"), \
+             mock.patch.object(modulo_app, "verificador") as verificador, \
+             mock.patch.object(limite, "por_minuto", 2):
+            verificador.uid.side_effect = ["ana", SesionInvalida]
+            self.assertEqual([self.pedir_con_token("x").status_code for _ in range(3)], [200, 401, 429])
+            self.assertEqual(verificador.uid.call_count, 2)
+
+    def test_sesion_invalida_y_sin_verificar(self):
+        """Un token malo es un 401 sin análisis; si Google no responde, se atiende como invitado."""
+        with mock.patch.object(aislamiento, "analizar", return_value=b"{}") as analizar, \
+             mock.patch.object(modulo_app, "verificador") as verificador:
+            verificador.uid.side_effect = SesionInvalida
+            r = self.pedir_con_token("malo")
+            self.assertEqual((r.status_code, r.headers["WWW-Authenticate"]), (401, "Bearer"))
+            self.assertTrue(r.json["error"])
+            analizar.assert_not_called()
+            verificador.uid.side_effect = SinVerificar
+            self.assertEqual(self.pedir_con_token("x").status_code, 200)
+            self.assertEqual(analizar.call_args.args[3], "1.1.1.1")
+
+    def test_sin_proyecto_se_ignora_el_token(self):
+        with mock.patch.object(aislamiento, "analizar", return_value=b"{}"), \
+             mock.patch.object(modulo_app, "verificador", None):
+            self.assertEqual(self.pedir_con_token("x").status_code, 200)
 
     def test_x_forwarded_for_no_se_cree(self):
         """Sin un proxy declarado, inventar la cabecera no esquiva el límite."""

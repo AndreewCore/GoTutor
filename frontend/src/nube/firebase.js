@@ -89,6 +89,20 @@ export async function eliminarUsuario() {
 }
 
 /**
+ * Token que identifica a la sesión ante el servidor, o null si no hay sesión o no
+ * se pudo obtener. El SDK lo renueva al vencer; `renovar` pide uno nuevo ya.
+ */
+export async function tokenDeSesion(renovar = false) {
+  try {
+    const {auth} = await conectar();
+    return await (auth.currentUser?.getIdToken(renovar) ?? null);
+  } catch (err) {
+    console.error(err);
+    return null;
+  }
+}
+
+/**
  * Llama a `cb(usuario | null)` con la sesión recuperada y cada vez que cambia,
  * también desde otra pestaña. Termina cuando ya se sabe si había una sesión.
  */
