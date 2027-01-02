@@ -32,9 +32,9 @@ def piezas(fragmento: str) -> tuple[str, ...]:
 
 def _entero(texto: str) -> int | None:
     """Valor de un literal entero de Go, o None si no lo es."""
-    texto = texto.replace("_", "")
     if not texto[:1].isdecimal():
         return None
+    texto = texto.replace("_", "")
     try:
         # En Go, 017 es octal; int(…, 0) solo entiende 0o17.
         return int(texto, 8 if re.fullmatch(r"0[0-7]+", texto) else 0)
@@ -49,7 +49,7 @@ def _igual(token: dict, pieza: str) -> bool:
     if pieza == "…" or token["valor"] == pieza:
         return True
     valor = _entero(pieza)
-    return valor is not None and _entero(token["valor"]) == valor
+    return valor is not None and token["tipo"] == "ENTERO" and _entero(token["valor"]) == valor
 
 
 def _fin(tokens: list[dict], i: int, buscado: tuple[str, ...]) -> int | None:

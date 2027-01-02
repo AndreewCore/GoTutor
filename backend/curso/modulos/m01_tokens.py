@@ -2,6 +2,9 @@
 
 from ..modelos import Modulo, Reto, pide
 
+_CLAVES = ("break case chan const continue default defer else fallthrough for func go goto if import "
+           "interface map package range return select struct switch type var").split()
+
 MODULO = Modulo(
     id="tokens",
     titulo="Tokens, palabras clave y comentarios",
@@ -118,7 +121,7 @@ func main() {
 }
 ''',
             pide=(pide("", ":= 10 ;", texto="la declaración con el valor `10`"), pide("", 'fmt.Println("Límite:",')),
-            error=pide("", "… := 10 ;", texto="la declaración con el valor `10`"),
+            error=pide("", *(f"{palabra} := 10 ;" for palabra in _CLAVES), texto="la declaración, con una palabra clave como nombre"),
             pistas=("El léxico reconoce la palabra clave sin problema. Quien la rechaza es la fase siguiente, porque ahí esperaba un nombre.",
                     "Algunas palabras clave son `range`, `type`, `map` y `func`.",
                     "Escribe `range := 10`."),

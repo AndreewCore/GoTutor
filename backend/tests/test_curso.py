@@ -159,6 +159,15 @@ class PruebasCalificador(unittest.TestCase):
                                 ("1_000_001", False), ("100_000", False), ("1e6", False)):
             with self.subTest(numero):
                 self.assertEqual(motivos(millon, millon.solucion.replace("1_000_000", numero)) == [], aprueba)
+        # `_120` es un nombre, no un número.
+        codigo = self.corrige.solucion.replace("saldo = saldo - 120", "saldo -= _120") + "\nconst _120 = 1\n"
+        self.assertEqual(len(motivos(self.corrige, codigo)), 1)
+
+    def test_una_palabra_reservada_y_no_cualquier_token(self):
+        reservada = curso.RETOS["tokens-reservada"]
+        for nombre, aprueba in (("range", True), ("type", True), ("map", True), ("func", True), (",", False), ("2", False), ("limite", False)):
+            with self.subTest(nombre):
+                self.assertEqual(motivos(reservada, reservada.inicial.replace("limite := 10", f"{nombre} := 10")) == [], aprueba)
 
     def test_el_punto_y_coma_es_opcional_antes_de_la_llave(self):
         codigo = self.corrige.solucion.replace("saldo)\n}", "saldo) }")
