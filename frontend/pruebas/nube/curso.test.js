@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {execFileSync, spawn} from 'node:child_process';
-import {existsSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {after, before, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {RAIZ, comoAdmin, comoDueno, entrarCon, montar} from './apoyo.js';
@@ -13,6 +13,7 @@ const BACKEND = fileURLToPath(new URL('../../../backend/', import.meta.url));
 const VENV = `${BACKEND}.venv/bin/python`;
 const PYTHON = existsSync(VENV) ? VENV : 'python3';
 const API = 'http://127.0.0.1:8017';
+const CASOS = JSON.parse(readFileSync(new URL('../../src/datos/catalogo.json', import.meta.url)));
 const RETO = 'declaraciones-saldo', OTRO = 'tokens-moneda';
 
 let vite, nube, almacen, conexion, servidor, soluciones;
@@ -59,7 +60,7 @@ after(async () => { servidor?.kill(); await vite?.close(); });
 
 test('el servidor guarda los retos aprobados y el navegador los lee', async () => {
   const uid = await entrar('elsa');
-  assert.deepEqual(await almacen.leerProgreso(uid), {retos:{}});
+  assert.deepEqual(await almacen.leerProgreso(uid), {retos:{}, casos:{}});
   const fallido = await intentar(RETO, 'package main\n\nfunc main() {}\n', await token());
   assert.deepEqual([fallido.aprobado, fallido.progreso], [false, null]);
   assert.equal(await enLaNube(uid), null, 'un intento fallido no escribe nada');
@@ -75,6 +76,21 @@ test('el servidor guarda los retos aprobados y el navegador los lee', async () =
   const despues = (await almacen.leerProgreso(uid)).retos;
   assert.deepEqual(Object.keys(despues).sort(), [RETO, OTRO].sort());
   assert.equal(despues[RETO], retos[RETO]);
+});
+
+test('analizar un caso del catálogo lo deja como visto en la cuenta', async () => {
+  const uid = await entrar('kira'), caso = CASOS[0];
+  const analizar = async codigo => (await fetch(`${API}/api/analizar`, {
+    method:'POST', headers:{'Content-Type':'application/json', Authorization:`Bearer ${await token()}`}, body:JSON.stringify({codigo})
+  })).headers.get('X-GoTutor-Caso');
+  assert.equal(await analizar(caso.corregido), null);
+  assert.equal(await enLaNube(uid), null);
+  assert.equal(await analizar(caso.codigo), caso.id);
+  const {retos, casos} = await almacen.leerProgreso(uid);
+  assert.deepEqual([retos, Object.keys(casos)], [{}, [caso.id]]);
+  // Un caso y un reto comparten documento sin pisarse.
+  await intentar(RETO, soluciones[RETO], await token());
+  assert.deepEqual(Object.keys((await almacen.leerProgreso(uid)).casos), [caso.id]);
 });
 
 test('dos retos aprobados a la vez no se pisan', async () => {

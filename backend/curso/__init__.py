@@ -14,11 +14,12 @@ from .calificador import calificar as _calificar
 from .modelos import Modulo, Reto
 from .modulos import MODULOS
 
-__all__ = ["CASOS", "MODULOS", "RETOS", "Avance", "FaltaIntento", "Pases", "calificar", "es_intento", "objetivo",
+__all__ = ["CASOS", "MODULOS", "RETOS", "Avance", "FaltaIntento", "Pases", "calificar", "caso_de", "es_intento", "objetivo",
            "publico", "siguiente", "Reto"]
 
 CATALOGO = Path(__file__).resolve().parents[2] / "frontend" / "src" / "datos" / "catalogo.json"
 CASOS = {c["id"]: c for c in json.loads(CATALOGO.read_text(encoding="utf-8"))}
+_CASO_POR_CODIGO = {c["codigo"]: c["id"] for c in CASOS.values()}
 RETOS: dict[str, Reto] = {r.id: r for m in MODULOS for r in m.retos}
 
 
@@ -26,6 +27,11 @@ def objetivo(reto: Reto) -> tuple[str, str]:
     """Fase y regla del caso del catálogo en el que se basa el reto."""
     caso = CASOS[reto.caso]
     return caso["fase"], caso["regla"]
+
+
+def caso_de(codigo: str) -> str | None:
+    """Id del caso del catálogo con exactamente ese código, o None."""
+    return _CASO_POR_CODIGO.get(codigo)
 
 
 def calificar(reto: Reto, resultado: dict) -> list[str]:

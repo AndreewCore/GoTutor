@@ -16,12 +16,12 @@ export const viewPrivacidad = () => `<div class="page"><article class="texto">
   <ul>
     <li>esos datos, con las fechas de creación y de último ingreso;</li>
     <li>los programas que guardas, con sus nombres, notas y fechas;</li>
-    <li>los retos del curso que apruebas, con la fecha de cada uno. El código con el que los resuelves no se guarda.</li>
+    <li>los retos del curso que apruebas y los ejemplos con error de la documentación que analizas, con la fecha de cada uno. El código con el que resuelves un reto no se guarda.</li>
   </ul>
   <p>Se usan solo para que encuentres tus programas y tu progreso en cualquier dispositivo y para limitar el abuso del servicio. El borrador de Análisis libre no se sube, y se queda en el navegador aunque cierres la sesión: bórralo si usas un equipo compartido.</p>
 
   <h2>Al analizar un programa o resolver un reto</h2>
-  <p>El código y el nombre del archivo se envían al servidor de GoTutor, que los analiza como texto y los descarta, junto con el resultado, al responder. Con sesión se envía además una credencial temporal de Firebase, que el servidor comprueba y no guarda. Si apruebas un reto con tu cuenta, el servidor lo anota en ella. Para limitar las peticiones, el servidor cuenta en memoria las de cada dirección IP y de cada cuenta. El proveedor donde se publique el sitio puede llevar su propio registro de conexiones.</p>
+  <p>El código y el nombre del archivo se envían al servidor de GoTutor, que los analiza como texto y los descarta, junto con el resultado, al responder. Con sesión se envía además una credencial temporal de Firebase, que el servidor comprueba y no guarda. Si con tu cuenta apruebas un reto o analizas un ejemplo de la documentación, el servidor lo anota en ella. Para limitar las peticiones, el servidor cuenta en memoria las de cada dirección IP y de cada cuenta. El proveedor donde se publique el sitio puede llevar su propio registro de conexiones.</p>
   <p>Si ejecutas GoTutor en tu computadora con <code>python app.py</code>, cada análisis, salvo los de los retos, deja allí un registro con los tokens, el árbol y los símbolos, en <code>backend/logs/</code>.</p>
 
   <h2>Quién más interviene</h2>

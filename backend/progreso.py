@@ -1,7 +1,8 @@
 """Guarda en Firestore el progreso del curso, lo único que el servidor escribe de una cuenta.
 
-Un documento por cuenta, usuarios/{uid}/curso/progreso = {retos: {id: fecha}}. El
-navegador lo lee directamente, pero firestore.rules le prohíbe escribirlo.
+Un documento por cuenta, usuarios/{uid}/curso/progreso = {retos: {id: fecha}, casos:
+{id: fecha}}: los retos aprobados y los casos del catálogo analizados. El navegador lo
+lee directamente, pero firestore.rules le prohíbe escribirlo.
 
 Se usa la API REST y no el cliente de Firestore: leer la marca de eliminación y el
 progreso, y abrir la transacción, caben en una sola petición, con un tiempo máximo.
@@ -96,6 +97,10 @@ class Progreso:
         Lanza CuentaEliminada o SinGuardar.
         """
         self._marcar(uid, "retos", reto)
+
+    def ver(self, uid: str, caso: str) -> None:
+        """Marca un caso del catálogo como visto. Mismas reglas que aprobar()."""
+        self._marcar(uid, "casos", caso)
 
     def _marcar(self, uid: str, campo: str, id_: str) -> None:
         """Agrega `id_` al mapa `campo` del progreso, si no estaba."""
