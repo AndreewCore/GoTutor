@@ -99,6 +99,10 @@ class PruebasEscritura(unittest.TestCase):
             with self.subTest(horas=horas), self.assertRaises(progreso.CuentaEliminada):
                 self.aprobar(lectura(marca(horas)), COMMIT)
             self.assertEqual(self.falso.escrituras(), [])
+        # Que el navegador diga que la cuenta se reabrió no cambia nada.
+        ruta, campos = marca(1)
+        with self.assertRaises(progreso.CuentaEliminada):
+            self.aprobar(lectura((ruta, {**campos, "reabierta": {"booleanValue": True}})), COMMIT)
         # Una marca que no se entiende también protege.
         with self.assertRaises(progreso.CuentaEliminada):
             self.aprobar(lectura(("estado/eliminacion", {})), COMMIT)
@@ -201,7 +205,8 @@ class PruebasApi(unittest.TestCase):
     def test_sin_clave(self):
         with mock.patch.object(modulo_app, "nube", None):
             self.assertFalse(app.test_client().get("/api/curso").json["guarda"])
-            self.assertEqual(self.calificar(RETO.solucion, Authorization="Bearer ana").json["progreso"], "no_disponible")
+            for cabeceras in ({}, {"Authorization": "Bearer ana"}):
+                self.assertEqual(self.calificar(RETO.solucion, **cabeceras).json["progreso"], "no_disponible")
         self.assertTrue(app.test_client().get("/api/curso").json["guarda"])
 
     def test_una_sesion_sin_verificar_no_pasa_por_invitado(self):

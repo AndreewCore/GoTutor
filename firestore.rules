@@ -26,7 +26,13 @@ service cloud.firestore {
     // dos horas la marca no cuenta, por si la eliminación se interrumpió.
     function seElimina(uid) {
       let marca = /databases/$(base)/documents/usuarios/$(uid)/estado/eliminacion;
-      return exists(marca) && request.time < get(marca).data.desde + duration.value(2, 'h');
+      return exists(marca) && !reabierta(get(marca).data)
+        && request.time < get(marca).data.desde + duration.value(2, 'h');
+    }
+
+    // La eliminación falló y la cuenta vuelve a aceptar programas.
+    function reabierta(marca) {
+      return marca.get('reabierta', false) == true;
     }
 
     match /usuarios/{uid}/estado/eliminacion {
@@ -34,16 +40,21 @@ service cloud.firestore {
       // si está libre o lleva cinco minutos sin renovarse. Sin `nueva` la renueva, y
       // solo si todavía es suya: los borrados van con una renovación, así que una
       // pestaña que despierta tarde no puede borrar nada.
-      allow get, delete: if esDueno(uid);
+      // La marca no se borra, solo se reabre, y siempre con la hora actual: el servidor
+      // no escribe en la cuenta hasta dos horas después, aunque esté reabierta. Así, un
+      // token que sobrevive a la cuenta no puede hacer que se vuelvan a crear sus datos.
+      allow get: if esDueno(uid);
       allow create, update: if esDueno(uid)
-        && request.resource.data.keys().hasOnly(['desde', 'por', 'nueva'])
+        && request.resource.data.keys().hasOnly(['desde', 'por', 'nueva', 'reabierta'])
         && request.resource.data.desde == request.time
         && request.resource.data.por is string && request.resource.data.por.size() <= 50
         && (request.resource.data.nueva == true
-          ? resource == null || request.time > resource.data.desde + duration.value(5, 'm')
+          ? !reabierta(request.resource.data)
+            && (resource == null || reabierta(resource.data) || request.time > resource.data.desde + duration.value(5, 'm'))
           : request.resource.data.nueva == false && resource != null
             && request.resource.data.por == resource.data.por
-            && request.time < resource.data.desde + duration.value(5, 'm'));
+            && (reabierta(request.resource.data)
+              || (!reabierta(resource.data) && request.time < resource.data.desde + duration.value(5, 'm'))));
     }
 
     // Los retos aprobados y los casos vistos los escribe solo el servidor (backend/progreso.py),

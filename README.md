@@ -376,7 +376,9 @@ Firestore. El navegador lee ese documento, pero las reglas le prohíben escribir
   que no usa claves: solo cambia `_credencial()`.
 - **Sin clave**, los retos se califican igual y la respuesta avisa que no se guardaron.
 - **Cuentas eliminadas.** Un token vale hasta una hora después de eliminar la cuenta. Por
-  eso cada escritura comprueba, en la misma transacción, la marca de eliminación.
+  eso cada escritura comprueba, en la misma transacción, la marca de eliminación. El
+  navegador no puede borrarla: si la eliminación falla, la cuenta se reabre para guardar
+  programas, pero el progreso vuelve a guardarse dos horas después.
 - **Cuota.** Aprobar un reto cuesta 2 lecturas y 1 escritura; repetirlo, solo las lecturas,
   y un intento fallido, nada.
 

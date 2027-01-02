@@ -7,7 +7,7 @@ import {execFileSync, spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {after, before, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
-import {comoAdmin, entrarCon, montar} from './apoyo.js';
+import {RAIZ, comoAdmin, comoDueno, entrarCon, montar} from './apoyo.js';
 
 const BACKEND = fileURLToPath(new URL('../../../backend/', import.meta.url));
 const VENV = `${BACKEND}.venv/bin/python`;
@@ -126,5 +126,17 @@ test('eliminar la cuenta borra el progreso, y un token que aún sirve no lo vuel
   await nube.eliminarUsuario(conexion.auth.currentUser);
   const r = await intentar(RETO, soluciones[RETO], viejo);
   assert.deepEqual([r.status, r.aprobado, r.progreso], [200, true, 'eliminada'], 'ya eliminada');
+  assert.equal(await enLaNube(uid), null);
+
+  // Con ese token tampoco se puede quitar la marca, y reabrir la cuenta no convence al servidor.
+  const marca = `usuarios/${uid}/estado/eliminacion`;
+  assert.equal((await comoDueno(marca, viejo, {method:'DELETE'})).status, 403);
+  const {por} = (await (await comoAdmin(marca)).json()).fields;
+  const reabrir = await comoDueno(':commit', viejo, {method:'POST', body:JSON.stringify({writes:[{
+    update:{name:`${RAIZ}/${marca}`, fields:{por, nueva:{booleanValue:false}, reabierta:{booleanValue:true}}},
+    updateTransforms:[{fieldPath:'desde', setToServerValue:'REQUEST_TIME'}]
+  }]})});
+  assert.equal(reabrir.status, 200);
+  assert.equal((await intentar(RETO, soluciones[RETO], viejo)).progreso, 'eliminada', 'reabierta con un token viejo');
   assert.equal(await enLaNube(uid), null);
 });

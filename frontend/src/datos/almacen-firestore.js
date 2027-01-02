@@ -89,12 +89,15 @@ export async function cerrarCuenta(uid, operacion) {
   await conMarca(F.setDoc(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion, nueva:true}));
 }
 
-/** Vuelve a aceptar programas, si fue `operacion` la que cerró la cuenta y no se pudo eliminar. */
+/**
+ * Vuelve a aceptar programas, si fue `operacion` la que cerró la cuenta y no se pudo
+ * eliminar. El servidor tarda dos horas más en volver a guardar progreso (firestore.rules).
+ */
 export async function reabrirCuenta(uid, operacion) {
   const {db, F} = await conectar();
   const ref = marca(F, db, uid);
   await F.runTransaction(db, async t => {
-    if ((await t.get(ref)).data()?.por === operacion) t.delete(ref);
+    if ((await t.get(ref)).data()?.por === operacion) t.update(ref, {desde:F.serverTimestamp(), nueva:false, reabierta:true});
   });
 }
 
@@ -111,7 +114,7 @@ export async function eliminarTodo(uid, operacion) {
     const lote = F.writeBatch(db);
     // En el mismo lote, que es todo o nada: si esta pestaña estuvo suspendida y perdió
     // la marca, no borra nada. Las reglas no dejan tomarla de nuevo con `nueva:false`.
-    lote.update(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion, nueva:false});
+    lote.update(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion, nueva:false, reabierta:false});
     lote.delete(progreso(F, db, uid));
     docs.forEach(d => lote.delete(d.ref));
     await conMarca(lote.commit());

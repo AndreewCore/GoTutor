@@ -212,6 +212,7 @@ test('eliminar la cuenta borra todos sus programas y los de nadie más', async (
   await assert.rejects(almacen.eliminarTodo(uid, 'op-1'), /ya se está eliminando/);
   assert.equal((await almacen.listar(uid)).length, 1);
   await rechaza(escribir(`usuarios/${uid}/estado/eliminacion`, {desde:new Date(0), por:'x', nueva:true}), 'una fecha inventada');
+  await rechaza(conexion.F.deleteDoc(conexion.F.doc(conexion.db, `usuarios/${uid}/estado/eliminacion`)), 'borrar la marca');
   await almacen.cerrarCuenta(uid, 'op-3');
   // Quien perdió la operación no sigue borrando.
   await assert.rejects(almacen.eliminarTodo(uid, 'op-1'), /ya se está eliminando/);

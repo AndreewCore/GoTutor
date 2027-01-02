@@ -21,9 +21,13 @@ export async function entrarCon({auth, A}, sub) {
   return (await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(token))).user.uid;
 }
 
-const DOCUMENTOS = 'http://127.0.0.1:8080/v1/projects/demo-gotutor/databases/(default)/documents';
+/** Nombre completo de la raíz de los documentos. */
+export const RAIZ = 'projects/demo-gotutor/databases/(default)/documents';
 
-/** Llama al emulador de Firestore como administrador, sin pasar por las reglas. */
-export const comoAdmin = (ruta, opciones = {}) => fetch(`${DOCUMENTOS}/${ruta}`, {
-  ...opciones, headers:{Authorization:'Bearer owner', 'Content-Type':'application/json'}
+/** Llama a la API REST del emulador de Firestore con un token, sujeto a las reglas. `ruta` es un documento o `:método`. */
+export const comoDueno = (ruta, token, opciones = {}) => fetch(`http://127.0.0.1:8080/v1/${RAIZ}${ruta.startsWith(':') ? '' : '/'}${ruta}`, {
+  ...opciones, headers:{Authorization:`Bearer ${token}`, 'Content-Type':'application/json'}
 });
+
+/** Lo mismo como administrador, sin pasar por las reglas. */
+export const comoAdmin = (ruta, opciones) => comoDueno(ruta, 'owner', opciones);

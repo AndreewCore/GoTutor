@@ -148,7 +148,11 @@ class Progreso:
 
 
 def _vigente(marca: dict) -> bool:
-    """Dice si la marca de eliminación todavía cuenta. Una ilegible se toma como vigente."""
+    """Dice si la marca de eliminación todavía cuenta. Una ilegible se toma como vigente.
+
+    No se mira si la cuenta se reabrió: eso lo escribe el navegador, y podría hacerlo con
+    el token de una cuenta que ya no existe.
+    """
     from google.api_core.datetime_helpers import from_rfc3339
 
     try:

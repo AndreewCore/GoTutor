@@ -205,11 +205,12 @@ def ver_curso():
 
 def _guardar_aprobado(uid: str | None, id_reto: str) -> str:
     """Guarda un reto aprobado y dice qué pasó: invitado, no_disponible, guardado, eliminada o fallo."""
+    if nube is None:
+        # Antes que lo demás: a un invitado no hay que pedirle una sesión que no serviría.
+        return "no_disponible"
     if uid is None:
         # Una sesión que no se pudo verificar no es un invitado: el alumno espera que se guarde.
         return "fallo" if verificador and "Authorization" in request.headers else "invitado"
-    if nube is None:
-        return "no_disponible"
     try:
         nube.aprobar(uid, id_reto)
     except progreso.CuentaEliminada:
