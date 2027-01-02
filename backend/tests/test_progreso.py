@@ -124,7 +124,7 @@ class PruebasEscritura(unittest.TestCase):
             self.aprobar(*[lectura(), CONFLICTO] * progreso.INTENTOS)
 
     def test_los_fallos_no_cuentan_de_quien_son(self):
-        for falla in ((429, {}), (403, {}), (500, {}), requests.ConnectionError("…/usuarios/ana"), requests.Timeout("ana")):
+        for falla in ((429, {}), (403, {}), (500, {}), (200, []), (200, [{}]), requests.ConnectionError("…/usuarios/ana"), requests.Timeout("ana")):
             with self.subTest(falla=falla), self.assertRaises(progreso.SinGuardar) as e:
                 self.aprobar(falla)
             self.assertNotIn("ana", str(e.exception))

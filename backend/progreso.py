@@ -119,7 +119,9 @@ class Progreso:
             partes = self._pedir("batchGet", {"documents": [marca, progreso], "newTransaction": {"readWrite": opciones}})
             if partes is None:
                 continue
-            anterior = next(p["transaction"] for p in partes if p.get("transaction"))
+            anterior = next((p["transaction"] for p in partes if p.get("transaction")), None)
+            if not anterior:
+                raise SinGuardar("respuesta sin transacción")
             docs = {p["found"]["name"]: p["found"] for p in partes if "found" in p}
             eliminada = marca in docs and _vigente(docs[marca])
             hechos = docs.get(progreso, {}).get("fields", {}).get(campo, {}).get("mapValue", {}).get("fields", {})
