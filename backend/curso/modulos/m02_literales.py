@@ -107,7 +107,7 @@ func main() {
 }
 ''',
             pide=(pide("", "saludo :=", texto="la declaración de `saludo`"), pide("", "fmt.Println(saludo) ;")),
-            error=pide("", "saludo :=", texto="el texto de `saludo`"),
+            error=pide("", "saludo := …", "saludo :=", texto="el texto de `saludo`"),
             pistas=("Una cadena entre comillas dobles no puede pasar a la línea siguiente.",
                     "Hay un solo carácter que marca dónde termina el texto.",
                     "Borra la comilla doble del final de «Buenos días»."),
