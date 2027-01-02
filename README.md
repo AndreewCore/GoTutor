@@ -33,7 +33,8 @@ GoTutor/
 │   ├── aislamiento.py        lanza ese proceso y reparte los cupos
 │   ├── tasa.py               límite de peticiones por IP y por cuenta
 │   ├── identidad.py          reconoce la cuenta por su token de Firebase
-│   ├── app.py                API Flask (POST /api/analizar)
+│   ├── curso/                módulos y retos del curso, y quién aprueba
+│   ├── app.py                API Flask (análisis y curso)
 │   ├── probar_lexico.py      corre solo el léxico sobre un .go y deja su log
 │   ├── probar_sintactico.py  corre el sintáctico sobre un .go y deja su log
 │   ├── probar_semantico.py   corre el semántico sobre un .go y deja su log
@@ -115,6 +116,8 @@ modelo del [árbol interactivo](#árbol-interactivo). Las cuentas se prueban con
   regla, la línea y el mensaje que declara, su corrección no tiene errores y
   toda regla tiene al menos un caso. Con Go 1.27 instalado, el compilador tiene
   que rechazar cada caso y aceptar cada corrección.
+- `test_curso.py`: la solución de cada [reto](#curso) aprueba; no aprueban el código
+  inicial, un programa vacío, borrar lo que falla ni ningún programa público.
 - `test_especificacion.py`: la vista Documentación. Sus ejemplos se analizan de
   verdad; con Go 1.27 instalado, también se comprueba que cada cita esté tal
   cual en la especificación y que el compilador acepte los ejemplos válidos.
@@ -338,6 +341,28 @@ Las reglas de cada fase están en `backend/analizador/reglas.py`. La API envía 
 nombre en el campo `regla` de cada error, así que se puede saber qué se detectó
 sin leer el mensaje. Una regla nueva necesita al menos un caso en el catálogo.
 
+## Curso
+
+`backend/curso/` tiene los módulos, con explicación, ejemplo y retos. Hay dos tipos
+de reto:
+
+- **Corregir:** el programa llega con errores y tiene que quedar sin ninguno.
+- **Provocar:** el programa es válido y hay que causar un error concreto, y solo ese.
+
+Califica el servidor, con el mismo análisis aislado de siempre: nunca ejecuta el
+código. Compara la fase y la regla de los errores, no sus mensajes, y busca en los
+tokens lo que el reto pide conservar (`pide`), en la función que corresponde. El error
+provocado, además, tiene que estar donde dice el reto (`error`). Por eso
+no aprueba un programa vacío, ni borrar o comentar la línea que falla. Tampoco se
+aprueba copiando un programa del catálogo o de la documentación.
+
+- `modulos/`: un archivo por módulo. Cada reto cita el caso del catálogo en el que se
+  basa, y de él salen la fase y la regla.
+- `calificador.py`: decide si un resultado del analizador aprueba un reto.
+
+Las soluciones no se envían al navegador con el curso, pero el repositorio es público:
+quien las busque en GitHub las encuentra.
+
 ## Aislamiento
 
 GoTutor nunca compila ni ejecuta el programa del alumno: lo lee como texto. Lo
@@ -473,6 +498,11 @@ Si no hay resultado, responde `{"error": "mensaje para el alumno"}` con uno de
 estos códigos: 400 (petición mal formada), 401 (token de sesión vencido o alterado), 413 (código demasiado grande), 422 (el
 análisis pasó el tiempo, la memoria o el tamaño de respuesta), 429 (demasiadas
 peticiones) o 503 (sin cupo). Los dos últimos traen `Retry-After`.
+
+`GET /api/curso` devuelve los módulos y los retos, sin soluciones.
+`POST /api/curso/retos/<id>` con `{"codigo": "..."}` califica un intento y responde
+`{"aprobado": false, "motivos": ["…"], "fases": {…}}`, con las fases de arriba. Da los
+mismos errores que el análisis, y 404 si el reto no existe.
 
 ## Cuentas y nube
 
