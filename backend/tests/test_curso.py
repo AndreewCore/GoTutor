@@ -146,6 +146,9 @@ class PruebasCalificador(unittest.TestCase):
         for codigo in (self.provoca.inicial, self.provoca.solucion):
             codigo = codigo.replace("intentos := 3\n", "intentos := 3\n\totra := 1\n")
             self.assertIn("en otro lugar", motivos(self.provoca, codigo)[0])
+        # Tampoco en la misma línea.
+        codigo = self.provoca.inicial.replace("intentos := 3\n", "intentos := 3; otra := 1\n")
+        self.assertIn("en otro lugar", motivos(self.provoca, codigo)[0])
         abierta = curso.RETOS["literales-abierta"]
         codigo = abierta.inicial.replace("Println(saludo)\n", 'Println(saludo)\n\tfmt.Println("x)\n')
         self.assertIn("en otro lugar", motivos(abierta, codigo)[0])

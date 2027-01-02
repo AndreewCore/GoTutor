@@ -97,7 +97,7 @@ func main() {
         ),
         Reto(
             id="tokens-reservada", tipo="provoca", titulo="Un nombre reservado",
-            enunciado="El programa es válido. Cambia el nombre de la variable `limite` por una palabra clave de Go y observa en qué fase se detecta.",
+            enunciado="El programa es válido. En la línea que declara `limite`, cambia ese nombre por una palabra clave de Go. Observa en qué fase se detecta.",
             caso="keywords-1",
             inicial='''package main
 
@@ -114,14 +114,14 @@ import "fmt"
 
 func main() {
 	range := 10
-	fmt.Println("Límite:", range)
+	fmt.Println("Límite:", limite)
 }
 ''',
             pide=(pide("", ":= 10 ;", texto="la declaración con el valor `10`"), pide("", 'fmt.Println("Límite:",')),
-            error=pide("", ":= 10 ;", 'fmt.Println("Límite:",', texto="las líneas que usan la variable"),
+            error=pide("", "… := 10 ;", texto="la declaración con el valor `10`"),
             pistas=("El léxico reconoce la palabra clave sin problema. Quien la rechaza es la fase siguiente, porque ahí esperaba un nombre.",
                     "Algunas palabras clave son `range`, `type`, `map` y `func`.",
-                    "Escribe `range := 10` y usa también `range` dentro de `fmt.Println`."),
+                    "Escribe `range := 10`."),
         ),
     ),
 )

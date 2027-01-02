@@ -85,8 +85,8 @@ func main() {
                     "Cambia las comillas simples por dobles."),
         ),
         Reto(
-            id="literales-abierta", tipo="provoca", titulo="Una cadena sin final",
-            enunciado="Haz que el compilador llegue al final de la línea sin saber dónde termina el texto de `saludo`.",
+            id="literales-abierta", tipo="provoca", titulo="Una cadena mal escrita",
+            enunciado="Haz que el analizador léxico no pueda reconocer la cadena de `saludo`. Por ejemplo, que no sepa dónde termina.",
             caso="string-literals-1",
             inicial='''package main
 

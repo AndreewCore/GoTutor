@@ -6,6 +6,7 @@ El programa nunca se ejecuta: se miran las reglas de los errores, los tokens y e
 
 from __future__ import annotations
 
+import math
 import re
 from functools import lru_cache
 
@@ -74,15 +75,21 @@ def _partes(resultado: dict, donde: str) -> list[list[dict]]:
             if n["tipo"] in ("FuncDecl", "MethodDecl") and n["dato"] == donde and n["desde"] is not None]
 
 
-def _lineas(resultado: dict, p: Pide) -> set[int]:
-    """Líneas que ocupan las formas de `p` que tiene el programa; vacío si no tiene ninguna."""
-    lineas: set[int] = set()
+def _posicion(x: dict) -> tuple[int, int]:
+    """Línea y columna de un token o de un error."""
+    return x["linea"], x["columna"]
+
+
+def _tramos(resultado: dict, p: Pide) -> list[tuple[tuple, tuple]]:
+    """Dónde están las formas de `p` en el programa: cada una, desde su inicio hasta el token siguiente."""
+    tramos = []
     for parte in _partes(resultado, p.donde):
         for forma in map(piezas, p.formas):
             for i in range(len(parte)):
                 if fin := _fin(parte, i, forma):
-                    lineas.update(range(parte[i]["linea"], parte[fin - 1]["linea"] + 1))
-    return lineas
+                    hasta = _posicion(parte[fin]) if fin < len(parte) else (math.inf, 0)
+                    tramos.append((_posicion(parte[i]), hasta))
+    return tramos
 
 
 def _errores(resultado: dict) -> list[dict]:
@@ -109,7 +116,8 @@ def _motivos_de_errores(reto: Reto, resultado: dict, objetivo: tuple[str, str]) 
     sobran = sorted({r for f, r in halladas if (f, r) != objetivo})
     if sobran:
         return [f"Provocaste «{regla}», pero también {', '.join(f'«{r}»' for r in sobran)}. Deja solo el error pedido."]
-    if not {e["linea"] for e in errores} <= _lineas(resultado, reto.error):
+    tramos = _tramos(resultado, reto.error)
+    if not all(any(desde <= _posicion(e) < hasta for desde, hasta in tramos) for e in errores):
         return [f"Provocaste «{regla}», pero en otro lugar. El único error debe estar en {reto.error.texto}."]
     return []
 
@@ -123,5 +131,5 @@ def calificar(reto: Reto, resultado: dict, objetivo: tuple[str, str]) -> list[st
     motivos = _motivos_de_errores(reto, resultado, objetivo)
     # Sin árbol no se sabe qué hay en cada función: solo se revisa lo que se busca en todo el programa.
     con_arbol = resultado["fases"]["syn"]["estado"] == "ok"
-    faltan = [p.texto for p in reto.pide if (con_arbol or not p.donde) and not _lineas(resultado, p)]
+    faltan = [p.texto for p in reto.pide if (con_arbol or not p.donde) and not _tramos(resultado, p)]
     return motivos + [f"Falta algo que el reto pide conservar: {texto}." for texto in faltan]
