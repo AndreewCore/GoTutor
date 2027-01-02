@@ -14,12 +14,13 @@ let ultima = null;
 // Una petición a la vez: dos pistas seguidas se pisarían el pase.
 let ocupado = false;
 
+/** Qué pasó al guardar un reto aprobado, según `progreso` en la respuesta. */
 const GUARDADO = {
-  guardado:['ok', 'Quedó guardado en tu cuenta.'],
-  invitado:['warn', 'No se guardó, porque practicas como invitado. Inicia sesión y vuelve a comprobarlo para guardarlo.'],
-  no_disponible:['warn', 'No se guardó: este servidor no tiene conexión con la nube.'],
-  eliminada:['warn', 'No se guardó, porque esta cuenta se eliminó o se está eliminando.'],
-  fallo:['warn', 'No se pudo guardar en tu cuenta. Tu solución sigue aquí: vuelve a comprobarla en un momento.']
+  guardado:'Quedó guardado en tu cuenta.',
+  invitado:'No se guardó, porque practicas como invitado. Inicia sesión y vuelve a comprobarlo para guardarlo.',
+  no_disponible:'No se guardó: este servidor no tiene conexión con la nube.',
+  eliminada:'No se guardó, porque esta cuenta se eliminó o se intentó eliminar hace menos de dos horas.',
+  fallo:'No se pudo guardar en tu cuenta. Tu solución sigue aquí: vuelve a comprobarla en un momento.'
 };
 
 /** Reto abierto. */
@@ -47,8 +48,7 @@ function resultadoHTML(reto, codigo) {
     return `<p class="re-texto"><b>Todavía no.</b></p><ul class="re-motivos">${data.motivos.map(m => `<li>${texto(m)}</li>`).join('')}</ul>${erroresHTML(data)}`;
   }
   const todos = retos(), sigue = todos[todos.findIndex(r => r.id === reto.id) + 1];
-  const [clase, aviso] = GUARDADO[data.progreso];
-  return `<div class="re-ok"><b>¡Reto aprobado!</b><p class="${clase}">${aviso}</p>
+  return `<div class="re-ok"><b>¡Reto aprobado!</b><p>${GUARDADO[data.progreso]}</p>
       ${sigue ? `<a class="btn primary sm" href="#reto/${sigue.id}">Siguiente: ${esc(sigue.titulo)}</a>` : '<a class="btn primary sm" href="#curso">Volver al curso</a>'}</div>
     <details class="re-sol"><summary>Comparar con una solución posible</summary>${codeView(data.solucion)}</details>`;
 }

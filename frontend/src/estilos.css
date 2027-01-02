@@ -562,7 +562,7 @@ pre,textarea,.an text,.caja button,.ar-info code,.ed-code *,.gutter,.ttype,.tbl 
 /* Toda la tarjeta lleva al módulo, con un solo enlace para el teclado. */
 .cu-modulo h2 a::after{content:"";position:absolute;inset:0;border-radius:var(--radius)}
 .cu-avances{display:grid;gap:4px;margin-top:auto;padding:4px 16px 14px}
-.cu-avance{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.cu-avance{margin:0;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
 .cu-avance progress{flex:1;min-width:60px;height:8px;appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--line)}
 .cu-avance progress::-webkit-progress-bar{background:var(--line)}
 .cu-avance progress::-webkit-progress-value{background:var(--accent)}
@@ -591,7 +591,7 @@ pre,textarea,.an text,.caja button,.ar-info code,.ed-code *,.gutter,.ttype,.tbl 
 .re-lado{display:grid;gap:var(--gap);min-width:0}
 .re-cols .ed-scroll{min-height:260px;max-height:60vh}
 .re-cols .sbar{margin:0;font-family:var(--f-ui);font-size:12.5px}
-.re-cols .ed-scroll .gutter{min-width:44px}
+.re-cols > .panel .ed-inner{min-height:260px}
 .re-pide{padding:10px 16px 12px;border-top:1px dashed var(--line);font-size:14px}
 .re-pide summary,.re-sol summary{cursor:pointer;font-weight:700}
 .re-pide ul{margin:8px 0 0;padding-left:20px;line-height:1.7}

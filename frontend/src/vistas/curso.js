@@ -16,9 +16,14 @@ export const texto = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>').replac
 /** Etiqueta de color de una fase. */
 export const pillFase = fase => `<span class="pill ${FASES[fase][0]}">${FASES[fase][1]}</span>`;
 
-/** Etiqueta de un reto según si la cuenta ya lo aprobó. */
-export const pillReto = id => progreso().retos[id]
-  ? '<span class="pill ok"><i></i>Aprobado</span>' : '<span class="pill muted">Pendiente</span>';
+/** Dice si hay un progreso que mostrar: el de una cuenta, en un servidor que lo guarda. */
+const conProgreso = () => curso().guarda && !usuarioActual().invitado;
+
+/** Etiqueta de un reto según si la cuenta ya lo aprobó; vacía si no hay cuenta. */
+export function pillReto(id) {
+  if (!conProgreso()) return '';
+  return progreso().retos[id] ? '<span class="pill ok"><i></i>Aprobado</span>' : '<span class="pill muted">Pendiente</span>';
+}
 
 /* ---------- Carga ---------- */
 
@@ -79,14 +84,16 @@ const hechos = (ids, mapa) => ids.filter(id => mapa[id]).length;
 
 function tarjeta(m, i) {
   const p = progreso(), total = m.retos.length, n = hechos(m.retos.map(r => r.id), p.retos);
+  const datos = conProgreso() ? avance(n, total, 'retos') + avance(hechos(m.casos, p.casos), m.casos.length, 'casos vistos')
+    : `<p class="cu-avance">${total} retos, ${m.casos.length} casos</p>`;
   return `<li class="card cu-modulo"><div class="card-h"><span class="pill ${n === total ? 'ok' : 'muted'}">Módulo ${i + 1}</span><h2><a href="#curso/${m.id}">${esc(m.titulo)}</a></h2></div>
-    <div class="cu-avances">${avance(n, total, 'retos')}${avance(hechos(m.casos, p.casos), m.casos.length, 'casos vistos')}</div></li>`;
+    <div class="cu-avances">${datos}</div></li>`;
 }
 
 function lista() {
   const {modulos} = curso(), p = progreso(), todos = retos(), casos = modulos.flatMap(m => m.casos);
   const sigue = todos.find(r => !p.retos[r.id]);
-  const guarda = curso().guarda && !usuarioActual().invitado;
+  const guarda = conProgreso();
   return `<div class="page curso">
     <div class="intro">${MASCOT}<div><h1>Curso de Go</h1><p>${modulos.length} módulos cortos. Cada uno explica una idea, la muestra en un programa y termina con retos que califica el analizador.</p></div>
       <aside class="card blank start"><h2>${guarda ? 'Mi progreso' : 'Empieza aquí'}</h2>
