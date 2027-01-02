@@ -17,15 +17,17 @@ Variables de entorno:
 
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
 from pathlib import Path
 
-from flask import Flask, Response, jsonify, request, send_from_directory
+from flask import Flask, Response, abort, jsonify, make_response, request, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
 
 import aislamiento
+import curso
 from identidad import SesionInvalida, SinVerificar, Verificador, token_de
 from tasa import LimiteDeTasa, clave_de_ip
 
@@ -103,11 +105,12 @@ def cuerpo_demasiado_grande(_error):
     return jsonify(error="El archivo es demasiado grande para analizarlo."), 413
 
 
-def _reintentar(mensaje: str, estado: int, segundos: float):
-    """Respuesta de error que indica cuándo volver a intentarlo."""
-    respuesta = jsonify(error=mensaje)
-    respuesta.headers["Retry-After"] = str(math.ceil(segundos))
-    return respuesta, estado
+def _rechazar(mensaje: str, estado: int, segundos: float = 0):
+    """Termina la petición con un error; `segundos` indica cuándo volver a intentarlo."""
+    respuesta = make_response(jsonify(error=mensaje), estado)
+    if segundos:
+        respuesta.headers["Retry-After"] = str(math.ceil(segundos))
+    abort(respuesta)
 
 
 def cuenta_actual() -> str | None:
@@ -137,9 +140,8 @@ def salud():
     return jsonify(ok=True)
 
 
-@app.post("/api/analizar")
-def analizar():
-    """Recibe {codigo, archivo} y devuelve el resultado de las tres fases."""
+def _cliente() -> str:
+    """Aplica los límites de tasa y devuelve la clave con la que se reparten los cupos."""
     cliente = clave_de_ip(request.remote_addr)
     espera = limite.espera(cliente)
     # El límite por IP va primero: también frena a quien manda tokens inventados.
@@ -148,31 +150,64 @@ def analizar():
         cliente = f"cuenta:{uid}"
         espera = limite_cuenta.espera(cliente)
     if espera:
-        return _reintentar("Hiciste muchos análisis seguidos. Espera unos segundos e inténtalo de nuevo.",
-                           429, espera)
+        _rechazar("Hiciste muchos análisis seguidos. Espera unos segundos e inténtalo de nuevo.", 429, espera)
+    return cliente
+
+
+def _datos() -> dict:
+    """Cuerpo JSON de la petición; vacío si no es un objeto."""
     try:
         datos = request.get_json(silent=True)
     except RecursionError:  # un JSON con miles de listas anidadas
         datos = None
     # Un JSON válido que no es objeto ([1], "x", 5) no trae campos: es un 400, no un 500.
-    if not isinstance(datos, dict):
-        datos = {}
+    return datos if isinstance(datos, dict) else {}
+
+
+def _analizar(datos: dict, archivo: str, escribir_logs: bool, cliente: str) -> bytes:
+    """Analiza el campo `codigo` en un proceso aislado y devuelve el JSON del resultado."""
     codigo = datos.get("codigo")
-    archivo = str(datos.get("archivo") or "main.go")[:120]
     if not isinstance(codigo, str):
-        return jsonify(error="Falta el campo 'codigo' (texto)."), 400
+        _rechazar("Falta el campo 'codigo' (texto).", 400)
     if len(codigo) > MAX_CODIGO:
-        return jsonify(error="El archivo es demasiado grande para analizarlo."), 413
+        _rechazar("El archivo es demasiado grande para analizarlo.", 413)
     # Los editores de Windows guardan CRLF; el \r antes del salto no cambia
     # nada en Go. Un \r suelto se deja: Go lo toma como espacio en blanco.
     codigo = codigo.replace("\r\n", "\n")
     try:
-        resultado = aislamiento.analizar(codigo, archivo, app.config["LOGS"], cliente)
+        return aislamiento.analizar(codigo, archivo, escribir_logs, cliente)
     except aislamiento.AnalisisInterrumpido as exc:
-        return jsonify(error=str(exc)), 422
+        _rechazar(str(exc), 422)
     except aislamiento.ServidorOcupado:
-        return _reintentar("El servidor está ocupado. Inténtalo de nuevo en unos segundos.", 503, 5)
-    return Response(resultado, mimetype="application/json")
+        _rechazar("El servidor está ocupado. Inténtalo de nuevo en unos segundos.", 503, 5)
+
+
+@app.post("/api/analizar")
+def analizar():
+    """Recibe {codigo, archivo} y devuelve el resultado de las tres fases."""
+    cliente = _cliente()
+    datos = _datos()
+    archivo = str(datos.get("archivo") or "main.go")[:120]
+    return Response(_analizar(datos, archivo, app.config["LOGS"], cliente), mimetype="application/json")
+
+
+@app.get("/api/curso")
+def ver_curso():
+    """Módulos y retos del curso, sin soluciones."""
+    return jsonify(modulos=curso.publico())
+
+
+@app.post("/api/curso/retos/<id_reto>")
+def calificar(id_reto: str):
+    """Recibe {codigo} y dice si aprueba el reto, con los motivos y los errores de cada fase."""
+    reto = curso.RETOS.get(id_reto)
+    if reto is None:
+        _rechazar("Ese reto no existe.", 404)
+    cliente = _cliente()
+    # Sin logs, ni siquiera en local: el código de un reto no se guarda en ningún sitio.
+    resultado = json.loads(_analizar(_datos(), "main.go", False, cliente))
+    motivos = curso.calificar(reto, resultado)
+    return jsonify(aprobado=not motivos, motivos=motivos, fases=resultado["fases"])
 
 
 @app.get("/", defaults={"ruta": ""})

@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import unittest
+from functools import lru_cache
 from pathlib import Path
 
 import servicio
@@ -31,6 +32,14 @@ const ejemplos = puntos.filter(p => p.bien).map(p => ({id:p.id, codigo:m.program
 const casos = puntos.filter(p => p.caso).map(p => ({seccion:p.seccion, caso:c.buscarCaso(p.caso)}));
 console.log(JSON.stringify({espec:m.ESPEC, capitulos:m.CAPITULOS, ejemplos, casos}));
 """
+
+
+@lru_cache(maxsize=1)
+def leer_datos() -> dict:
+    """Contenido de especificacion.js; también lo usa test_curso.py."""
+    salida = subprocess.run(["node", "--input-type=module", "-e", _LECTOR, DATOS_JS.as_uri()],
+                            capture_output=True, text=True, check=True, timeout=30).stdout
+    return json.loads(salida)
 
 
 def _texto(trozo: str) -> str:
@@ -55,9 +64,7 @@ def _especificacion() -> tuple[str, dict[str, str]] | None:
 class PruebasDocumentacion(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        salida = subprocess.run(["node", "--input-type=module", "-e", _LECTOR, DATOS_JS.as_uri()],
-                                capture_output=True, text=True, check=True, timeout=30).stdout
-        datos = json.loads(salida)
+        datos = leer_datos()
         cls.espec, cls.ejemplos, cls.casos = datos["espec"], datos["ejemplos"], datos["casos"]
         cls.secciones = [s for c in datos["capitulos"] for s in c["secciones"]]
 
