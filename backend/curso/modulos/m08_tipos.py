@@ -35,7 +35,7 @@ func main() {
     retos=(
         Reto(
             id="tipos-promedio", tipo="corrige", titulo="Un promedio con decimales",
-            enunciado="`promedio` recibe enteros y debe devolver el resultado con decimales. Corrige la división sin cambiar la firma.",
+            enunciado="`promedio` recibe enteros y debe devolver el resultado con decimales. Corrige la división en el mismo `return`, sin cambiar la firma.",
             caso="operators-1",
             inicial='''package main
 
@@ -61,7 +61,7 @@ func main() {
 	fmt.Println(promedio(17, 2))
 }
 ''',
-            pide=(pide("", "func promedio(suma int, cantidad int) float64 {"), 
+            pide=(pide("", "func promedio(suma int, cantidad int) float64 {"),
                   pide("promedio", "return float64(suma) / float64(cantidad) ;", "return (float64(suma) / float64(cantidad)) ;",
                        texto="la división de `suma` entre `cantidad`, sin perder los decimales"),
                   pide("main", "fmt.Println(promedio(17, 2)) ;")),
@@ -124,7 +124,7 @@ func main() {
 }
 ''',
             pide=(pide("", "const impuesto = 15 ;"), pide("main", 'fmt.Println("Impuesto:", impuesto) ;')),
-            error=pide("main", *(f"impuesto {op}" for op in ("=", "+=", "-=", "*=", "/=", "++", "--")),
+            error=pide("main", *(f"impuesto {op}" for op in ("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "&^=", "<<=", ">>=", "++", "--")),
                        texto="la instrucción que cambia `impuesto`"),
             pistas=("Con una variable, esa instrucción sería válida.",
                     "Usa `=`. Con `:=` crearías otra variable, que sí es válido.",

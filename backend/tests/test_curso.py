@@ -158,6 +158,24 @@ class PruebasCalificador(unittest.TestCase):
         codigo = abierta.inicial.replace("Println(saludo)\n", 'Println(saludo)\n\tfmt.Println("x)\n')
         self.assertIn("en otro lugar", motivos(abierta, codigo)[0])
 
+    def test_formas_equivalentes(self):
+        """Lo que se cambia en la solución, y si el programa todavía cumple lo pedido."""
+        for id_, viejo, nuevo, aprueba in (
+            ("expresiones-rango", "edad >= 13 && edad <= 19", "(20 > edad && (12 < edad))", True),
+            ("expresiones-rango", "edad >= 13 && edad <= 19", "edad >= 13 || edad <= 19", False),
+            ("expresiones-etiqueta", 'fmt.Sprint("Precio: ", precio)', 'fmt.Sprintf("%s%d", "Precio: ", precio)', True),
+            ("control-stock", "if stock > 0 {", "if (1 <= stock) {", True),
+            ("control-stock", "if stock > 0 {", "if stock > 0 {} else {", False),
+            ("tipos-promedio", "float64(suma) / float64(cantidad)", "(float64(suma) / float64(cantidad))", True),
+            ("structs-puntero", "&Contador{valor: 10}", "&Contador{10}", True),
+            ("structs-puntero", "&Contador{valor: 10}", "&Contador{}", False),
+            *(("tipos-constante", "impuesto = 12", f"impuesto {op} 4", True) for op in ("%=", "&=", "|=", "^=", "&^=", "<<=", ">>=")),
+        ):
+            with self.subTest(id_, nuevo=nuevo):
+                reto = curso.RETOS[id_]
+                self.assertIn(viejo, reto.solucion)
+                self.assertEqual(motivos(reto, reto.solucion.replace(viejo, nuevo)) == [], aprueba)
+
     def test_los_enteros_se_comparan_por_valor(self):
         millon = curso.RETOS["literales-millon"]
         for numero, aprueba in (("10_00_000", True), ("0xF4240", True), ("0o3641100", True), ("03641100", True),

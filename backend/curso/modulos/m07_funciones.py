@@ -115,7 +115,7 @@ func main() {
         ),
         Reto(
             id="funciones-argumentos", tipo="provoca", titulo="Una llamada incompleta",
-            enunciado="Cambia la llamada que hay en `main` para que no coincida con la firma de `saludar`.",
+            enunciado="Cambia la llamada que hay en `main` para que no lleve la cantidad de argumentos que pide `saludar`.",
             caso="calls-1",
             inicial='''package main
 
@@ -149,7 +149,7 @@ func main() {
                   pide("main", "saludar(", texto="una llamada a `saludar` en `main`")),
             error=pide("main", "saludar(", texto="la llamada a `saludar`"),
             pistas=("La firma pide dos argumentos, en un orden y con un tipo cada uno.",
-                    "Puedes quitar uno, agregar otro o cambiar su tipo.",
+                    "Puedes quitar uno o agregar otro.",
                     "Escribe `saludar(\"Rosa\")`."),
         ),
     ),

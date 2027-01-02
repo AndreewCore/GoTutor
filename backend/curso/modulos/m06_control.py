@@ -61,9 +61,9 @@ func main() {
 }
 ''',
             pide=(pide("main", "stock := 4 ;"),
-                  pide("main", *(f"if {a}{c}{b} {{" for c in ("stock > 0", "stock >= 1", "0 < stock", "1 <= stock")
-                                 for a, b in (("", ""), ("(", ")"))), texto="un `if` que pregunte si `stock` es mayor que cero"),
-                  pide("main", '{ fmt.Println("Hay unidades") ; }', texto="`fmt.Println(\"Hay unidades\")` dentro del `if`")),
+                  pide("main", *(f'if {a}{c}{b} {{ fmt.Println("Hay unidades") ; }}' 
+                                 for c in ("stock > 0", "stock >= 1", "0 < stock", "1 <= stock") for a, b in (("", ""), ("(", ")"))),
+                       texto="un `if` que pregunte si `stock` es mayor que cero y, dentro, `fmt.Println(\"Hay unidades\")`")),
             pistas=("En Go, un número no es verdadero ni falso.",
                     "La condición tiene que ser una comparación, que da un `bool`.",
                     "Escribe `if stock > 0 {`."),

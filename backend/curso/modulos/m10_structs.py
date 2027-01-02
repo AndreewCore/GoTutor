@@ -7,7 +7,7 @@ MODULO = Modulo(
     titulo="Structs, métodos e interfaces",
     explicacion=(
         "Un **struct** agrupa campos con nombre. Un **método** es una función con receptor: en `func (r Rect) Area() int`, el receptor es `r`.",
-        "Una **interfaz** es una lista de métodos. Un tipo la cumple si los tiene todos, con el mismo nombre y la misma firma. "
+        "Las **interfaces** de este módulo son listas de métodos; en el de genéricos verás otras, que limitan los tipos. Un tipo cumple una interfaz si tiene todos sus métodos, con el mismo nombre y la misma firma. "
         "No hay que declararlo, pero las mayúsculas cuentan: `area` no es `Area`.",
         "Si el receptor es un puntero, `*T`, el método puede modificar el valor. Entonces quien cumple la interfaz es `&valor`, no `valor`.",
     ),
@@ -142,6 +142,7 @@ func main() {
             pide=(pide("", "type Sumador interface { Sumar() int ;", texto="la interfaz `Sumador` con `Sumar() int`"),
                   pide("", "func (c *Contador) Sumar() int {"), pide("Sumar", "c.valor++ ;"), pide("Sumar", "return c.valor ;"),
                   pide("main", "var s Sumador = &Contador{valor: 10} ;", "var s Sumador = (&Contador{valor: 10}) ;",
+                       "var s Sumador = &Contador{10} ;", "var s Sumador = (&Contador{10}) ;",
                        texto="`s` con un contador que empiece en 10"),
                   pide("main", "fmt.Println(s.Sumar()) ;")),
             pistas=("El mensaje del analizador dice qué tipo de receptor tiene el método.",

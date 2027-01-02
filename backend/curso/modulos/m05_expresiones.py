@@ -6,7 +6,9 @@ _MINIMO = ("edad >= 13", "edad > 12", "13 <= edad", "12 < edad")
 _MAXIMO = ("edad <= 19", "edad < 20", "19 >= edad", "20 > edad")
 # Las formas de escribir el rango, en los dos órdenes y con o sin paréntesis.
 _RANGO = tuple(f"return {forma} ;" for a in _MINIMO for b in _MAXIMO
-               for forma in (f"{a} && {b}", f"{b} && {a}", f"({a}) && ({b})", f"({b}) && ({a})", f"({a} && {b})"))
+               for x, y in ((a, b), (b, a)) for izq in (x, f"({x})") for der in (y, f"({y})")
+               for forma in (f"{izq} && {der}", f"({izq} && {der})"))
+_FORMATOS = tuple(f'etiqueta := fmt.Sprintf("{a}{b}", "Precio: ", precio) ;' for a in ("%s", "%v") for b in ("%d", "%v"))
 
 MODULO = Modulo(
     id="expresiones",
@@ -71,7 +73,7 @@ func main() {
         ),
         Reto(
             id="expresiones-etiqueta", tipo="corrige", titulo="Un texto más un número",
-            enunciado="La etiqueta debe unir el texto «Precio: » con el valor de la variable `precio`. Usa `fmt.Sprint`, `fmt.Sprintf` o `strconv.Itoa`, que está en el paquete `strconv`.",
+            enunciado="En esa misma línea, `etiqueta` debe unir el texto «Precio: » con el valor de la variable `precio`. Usa `fmt.Sprint`, `fmt.Sprintf` o `strconv.Itoa`, que está en el paquete `strconv`.",
             caso="string-concatenation-1",
             inicial='''package main
 
@@ -97,7 +99,7 @@ func main() {
                       "main", 'etiqueta := fmt.Sprint("Precio: ", precio) ;', 'etiqueta := "Precio: " + fmt.Sprint(precio) ;',
                       'etiqueta := "Precio: " + strconv.Itoa(precio) ;', 'etiqueta := fmt.Sprintf("Precio: %d", precio) ;',
                       'etiqueta := fmt.Sprintf("Precio: %v", precio) ;', 'etiqueta := "Precio: " + fmt.Sprintf("%d", precio) ;',
-                      'etiqueta := "Precio: " + fmt.Sprintf("%v", precio) ;',
+                      'etiqueta := "Precio: " + fmt.Sprintf("%v", precio) ;', *_FORMATOS,
                       texto="`etiqueta` con el texto «Precio: » y el valor de `precio`"),
                   pide("main", "fmt.Println(etiqueta) ;")),
             pistas=("`+` une dos cadenas o suma dos números, pero aquí hay uno de cada tipo.",
