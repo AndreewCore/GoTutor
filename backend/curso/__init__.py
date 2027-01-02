@@ -9,9 +9,13 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from .ayuda import Avance, FaltaIntento, Pases, es_intento, siguiente
 from .calificador import calificar as _calificar
 from .modelos import Modulo, Reto
 from .modulos import MODULOS
+
+__all__ = ["CASOS", "MODULOS", "RETOS", "Avance", "FaltaIntento", "Pases", "calificar", "es_intento", "objetivo",
+           "publico", "siguiente", "Reto"]
 
 CATALOGO = Path(__file__).resolve().parents[2] / "frontend" / "src" / "datos" / "catalogo.json"
 CASOS = {c["id"]: c for c in json.loads(CATALOGO.read_text(encoding="utf-8"))}
@@ -38,6 +42,7 @@ def _reto_publico(reto: Reto) -> dict:
         # En los de corregir, encontrar la regla es parte del ejercicio.
         "regla": {"fase": fase, "nombre": regla} if reto.tipo == "provoca" else None,
         "error": reto.error and reto.error.texto,
+        "pistas": len(reto.pistas),
     }
 
 
