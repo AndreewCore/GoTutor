@@ -47,6 +47,11 @@ class PruebasContenido(unittest.TestCase):
                     self.assertTrue(r.pide and all(r.pistas))
                     self.assertEqual(r.error is not None, r.tipo == "provoca")
 
+    def test_cada_caso_del_catalogo_esta_en_un_modulo(self):
+        """Y en uno solo, para que recorrer los módulos sea recorrer el catálogo."""
+        casos = [id_ for m in curso.publico() for id_ in m["casos"]]
+        self.assertEqual(sorted(casos), sorted(curso.CASOS))
+
     def test_los_ejemplos_no_tienen_errores(self):
         for m in curso.MODULOS:
             with self.subTest(m.id):
