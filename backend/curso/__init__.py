@@ -37,6 +37,7 @@ def _reto_publico(reto: Reto) -> dict:
         "inicial": reto.inicial, "pide": [p.texto for p in reto.pide],
         # En los de corregir, encontrar la regla es parte del ejercicio.
         "regla": {"fase": fase, "nombre": regla} if reto.tipo == "provoca" else None,
+        "error": reto.error and reto.error.texto,
     }
 
 

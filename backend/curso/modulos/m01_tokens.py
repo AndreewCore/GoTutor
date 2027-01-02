@@ -27,7 +27,7 @@ func main() {
     retos=(
         Reto(
             id="tokens-moneda", tipo="corrige", titulo="Un signo que no es letra",
-            enunciado="Este programa suma una propina a la cuenta, pero uno de sus nombres no es válido en Go. Corrígelo sin cambiar lo que calcula.",
+            enunciado="Este programa suma una propina a la cuenta, pero uno de sus nombres no es válido en Go. Llama `cuenta` a esa variable, sin cambiar lo que se calcula.",
             caso="characters-1",
             inicial='''package main
 
@@ -49,9 +49,8 @@ func main() {
 	fmt.Println("A pagar:", cuenta + propina)
 }
 ''',
-            pide=(pide("main", ":= 40 ;", texto="una variable que empiece en `40`"), pide("main", "propina := 6 ;"),
-                  pide("main", 'fmt.Println("A pagar:",'),
-                  pide("main", "+ propina", "propina +", texto="la suma con `propina`")),
+            pide=(pide("main", "cuenta := 40 ;"), pide("main", "propina := 6 ;"),
+                  pide("main", 'fmt.Println("A pagar:", cuenta + propina) ;', 'fmt.Println("A pagar:", propina + cuenta) ;')),
             pistas=("El error es léxico: hay un carácter que no puede formar parte de ningún token.",
                     "Un identificador solo lleva letras, números y `_`. Revisa el nombre de la primera variable.",
                     "Quita el `$` del nombre en los dos lugares donde aparece."),
@@ -119,6 +118,7 @@ func main() {
 }
 ''',
             pide=(pide("", ":= 10 ;", texto="la declaración con el valor `10`"), pide("", 'fmt.Println("Límite:",')),
+            error=pide("", ":= 10 ;", 'fmt.Println("Límite:",', texto="las líneas que usan la variable"),
             pistas=("El léxico reconoce la palabra clave sin problema. Quien la rechaza es la fase siguiente, porque ahí esperaba un nombre.",
                     "Algunas palabras clave son `range`, `type`, `map` y `func`.",
                     "Escribe `range := 10` y usa también `range` dentro de `fmt.Println`."),

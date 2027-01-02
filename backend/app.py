@@ -205,7 +205,10 @@ def calificar(id_reto: str):
         _rechazar("Ese reto no existe.", 404)
     cliente = _cliente()
     # Sin logs, ni siquiera en local: el código de un reto no se guarda en ningún sitio.
-    resultado = json.loads(_analizar(_datos(), "main.go", False, cliente))
+    try:
+        resultado = json.loads(_analizar(_datos(), "main.go", False, cliente))
+    except RecursionError:  # el análisis admite más niveles que el lector de JSON
+        _rechazar("El programa tiene demasiados niveles anidados para calificarlo.", 422)
     motivos = curso.calificar(reto, resultado)
     return jsonify(aprobado=not motivos, motivos=motivos, fases=resultado["fases"])
 

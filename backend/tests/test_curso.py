@@ -45,6 +45,7 @@ class PruebasContenido(unittest.TestCase):
                     self.assertRegex(r.id, r"^[a-z0-9]+(-[a-z0-9]+)*$")
                     self.assertIn(r.caso, curso.CASOS)
                     self.assertTrue(r.pide and all(r.pistas))
+                    self.assertEqual(r.error is not None, r.tipo == "provoca")
 
     def test_los_ejemplos_no_tienen_errores(self):
         for m in curso.MODULOS:
@@ -53,7 +54,7 @@ class PruebasContenido(unittest.TestCase):
 
     def test_los_fragmentos_se_parten_como_en_el_analizador(self):
         for r in RETOS:
-            for forma in (f for p in r.pide for f in p.formas):
+            for forma in (f.replace("…", "x") for p in (*r.pide, *filter(None, [r.error])) for f in p.formas):
                 with self.subTest(reto=r.id, forma=forma):
                     tokens, errores = analizar_lexico(forma)
                     self.assertEqual(errores, [])
@@ -140,6 +141,26 @@ class PruebasCalificador(unittest.TestCase):
         codigo = self.provoca.solucion.replace("intentos := 3\n", "intentos := 3\n\tvar n int = \"uno\"\n\t_ = n\n")
         self.assertIn("Deja solo el error pedido", motivos(self.provoca, codigo)[0])
 
+    def test_el_error_tiene_que_estar_donde_se_pide(self):
+        """Otro error de la misma regla no cuenta, ni solo ni junto al pedido."""
+        for codigo in (self.provoca.inicial, self.provoca.solucion):
+            codigo = codigo.replace("intentos := 3\n", "intentos := 3\n\totra := 1\n")
+            self.assertIn("en otro lugar", motivos(self.provoca, codigo)[0])
+        abierta = curso.RETOS["literales-abierta"]
+        codigo = abierta.inicial.replace("Println(saludo)\n", 'Println(saludo)\n\tfmt.Println("x)\n')
+        self.assertIn("en otro lugar", motivos(abierta, codigo)[0])
+
+    def test_los_enteros_se_comparan_por_valor(self):
+        millon = curso.RETOS["literales-millon"]
+        for numero, aprueba in (("10_00_000", True), ("0xF4240", True), ("0o3641100", True), ("03641100", True),
+                                ("1_000_001", False), ("100_000", False), ("1e6", False)):
+            with self.subTest(numero):
+                self.assertEqual(motivos(millon, millon.solucion.replace("1_000_000", numero)) == [], aprueba)
+
+    def test_el_punto_y_coma_es_opcional_antes_de_la_llave(self):
+        codigo = self.corrige.solucion.replace("saldo)\n}", "saldo) }")
+        self.assertEqual(motivos(self.corrige, codigo), [])
+
     def test_no_importan_los_espacios_ni_los_comentarios(self):
         codigo = self.corrige.solucion.replace("saldo = saldo - 120", "saldo=saldo /* retiro */ -120 ;")
         self.assertEqual(motivos(self.corrige, codigo), [])
@@ -177,7 +198,7 @@ class PruebasApi(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual([m["id"] for m in r.json["modulos"]], [m.id for m in curso.MODULOS])
         claves = {k for m in r.json["modulos"] for reto in m["retos"] for k in reto}
-        self.assertEqual(claves, {"id", "tipo", "titulo", "enunciado", "inicial", "pide", "regla"})
+        self.assertEqual(claves, {"id", "tipo", "titulo", "enunciado", "inicial", "pide", "regla", "error"})
         textos = json.dumps(r.json, ensure_ascii=False)
         for reto in RETOS:
             self.assertNotIn(json.dumps(reto.solucion, ensure_ascii=False), textos)
@@ -197,6 +218,13 @@ class PruebasApi(unittest.TestCase):
         self.assertEqual(self.calificar().status_code, 400)
         self.assertEqual(self.calificar(codigo=5).status_code, 400)
         self.assertEqual(self.calificar(codigo="x" * (modulo_app.MAX_CODIGO + 1)).status_code, 413)
+
+    def test_un_programa_muy_anidado(self):
+        """Cabe en los límites del análisis, pero no en los del lector de JSON."""
+        codigo = "package main\n\nvar x = " + "(" * 900 + "1" + ")" * 900 + "\n\nfunc main() {}\n"
+        self.assertIn(self.calificar(codigo=codigo).status_code, (200, 422))
+        with mock.patch.object(modulo_app.aislamiento, "analizar", return_value=b"[" * 200_000):
+            self.assertEqual(self.calificar(codigo="").status_code, 422)
 
     def test_comparte_el_limite_de_analisis(self):
         with mock.patch.object(limite, "espera", return_value=3):

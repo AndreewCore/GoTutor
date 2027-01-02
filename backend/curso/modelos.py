@@ -12,8 +12,9 @@ class Pide:
 
     `formas` son fragmentos de Go de una línea; basta con que aparezca uno. Se comparan
     token por token, así que no importan los espacios ni los saltos de línea que Go
-    permite, y no cuenta lo que esté dentro de un comentario o de una cadena. Un `;`
-    final exige que la instrucción termine ahí.
+    permite, y no cuenta lo que esté dentro de un comentario o de una cadena. Los enteros
+    se comparan por su valor. Un `;` final exige que la instrucción termine ahí, y `…`
+    vale por un token cualquiera.
 
     `donde` es la función o el método que lo contiene; vacío, cualquier parte.
     """
@@ -34,7 +35,7 @@ class Reto:
     """Un ejercicio que califica el analizador.
 
     corrige: `inicial` tiene errores y hay que dejarlo sin ninguno.
-    provoca: `inicial` es válido y hay que causar el error de `caso`, y solo ese.
+    provoca: `inicial` es válido y hay que causar el error de `caso`, solo ese y en `error`.
 
     `caso` es el id del catálogo en el que se basa: de él salen la fase y la regla.
     `solucion` y `pistas` no van en el contenido público (ver publico() en __init__.py).
@@ -49,6 +50,7 @@ class Reto:
     solucion: str
     pide: tuple[Pide, ...]
     pistas: tuple[str, str, str]
+    error: Pide | None = None
 
 
 @dataclass(frozen=True)

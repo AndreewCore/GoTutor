@@ -29,22 +29,39 @@ def piezas(fragmento: str) -> tuple[str, ...]:
     return tuple(_PIEZA.findall(fragmento))
 
 
-def _coincide(tokens: list[dict], i: int, buscado: tuple[str, ...]) -> bool:
-    """Dice si `buscado` empieza en el token `i`."""
-    for t, pieza in zip(tokens[i:i + len(buscado)], buscado, strict=True):
-        if pieza == ";":
-            # Antes de '}' Go no necesita el ';'. Uno automático llega como salto de línea.
-            if t["tipo"] not in ("PUNTO_COMA", "LLAVE_DER"):
-                return False
-        elif t["valor"] != pieza:
-            return False
-    return True
+def _entero(texto: str) -> int | None:
+    """Valor de un literal entero de Go, o None si no lo es."""
+    texto = texto.replace("_", "")
+    if not texto[:1].isdecimal():
+        return None
+    try:
+        # En Go, 017 es octal; int(…, 0) solo entiende 0o17.
+        return int(texto, 8 if re.fullmatch(r"0[0-7]+", texto) else 0)
+    except ValueError:
+        return None
 
 
-def _contiene(tokens: list[dict], fragmento: str) -> bool:
-    """Dice si los tokens del fragmento aparecen seguidos."""
-    buscado = piezas(fragmento)
-    return any(_coincide(tokens, i, buscado) for i in range(len(tokens) - len(buscado) + 1))
+def _igual(token: dict, pieza: str) -> bool:
+    """Dice si el token es la pieza buscada."""
+    if pieza == ";":
+        return token["tipo"] == "PUNTO_COMA"  # el valor de uno automático es un salto de línea
+    if pieza == "…" or token["valor"] == pieza:
+        return True
+    valor = _entero(pieza)
+    return valor is not None and _entero(token["valor"]) == valor
+
+
+def _fin(tokens: list[dict], i: int, buscado: tuple[str, ...]) -> int | None:
+    """Índice siguiente al último token de `buscado`, si empieza en `i`; None si no está ahí."""
+    for pieza in buscado:
+        if i == len(tokens):
+            return None
+        if pieza == ";" and tokens[i]["tipo"] == "LLAVE_DER":
+            continue  # antes de '}' Go no necesita el ';'
+        if not _igual(tokens[i], pieza):
+            return None
+        i += 1
+    return i
 
 
 def _partes(resultado: dict, donde: str) -> list[list[dict]]:
@@ -57,9 +74,15 @@ def _partes(resultado: dict, donde: str) -> list[list[dict]]:
             if n["tipo"] in ("FuncDecl", "MethodDecl") and n["dato"] == donde and n["desde"] is not None]
 
 
-def _cumple(resultado: dict, p: Pide) -> bool:
-    """Dice si el programa tiene alguna de las formas de `p` en su lugar."""
-    return any(_contiene(parte, forma) for parte in _partes(resultado, p.donde) for forma in p.formas)
+def _lineas(resultado: dict, p: Pide) -> set[int]:
+    """Líneas que ocupan las formas de `p` que tiene el programa; vacío si no tiene ninguna."""
+    lineas: set[int] = set()
+    for parte in _partes(resultado, p.donde):
+        for forma in map(piezas, p.formas):
+            for i in range(len(parte)):
+                if fin := _fin(parte, i, forma):
+                    lineas.update(range(parte[i]["linea"], parte[fin - 1]["linea"] + 1))
+    return lineas
 
 
 def _errores(resultado: dict) -> list[dict]:
@@ -86,6 +109,8 @@ def _motivos_de_errores(reto: Reto, resultado: dict, objetivo: tuple[str, str]) 
     sobran = sorted({r for f, r in halladas if (f, r) != objetivo})
     if sobran:
         return [f"Provocaste «{regla}», pero también {', '.join(f'«{r}»' for r in sobran)}. Deja solo el error pedido."]
+    if not {e["linea"] for e in errores} <= _lineas(resultado, reto.error):
+        return [f"Provocaste «{regla}», pero en otro lugar. El único error debe estar en {reto.error.texto}."]
     return []
 
 
@@ -98,5 +123,5 @@ def calificar(reto: Reto, resultado: dict, objetivo: tuple[str, str]) -> list[st
     motivos = _motivos_de_errores(reto, resultado, objetivo)
     # Sin árbol no se sabe qué hay en cada función: solo se revisa lo que se busca en todo el programa.
     con_arbol = resultado["fases"]["syn"]["estado"] == "ok"
-    faltan = [p.texto for p in reto.pide if (con_arbol or not p.donde) and not _cumple(resultado, p)]
+    faltan = [p.texto for p in reto.pide if (con_arbol or not p.donde) and not _lineas(resultado, p)]
     return motivos + [f"Falta algo que el reto pide conservar: {texto}." for texto in faltan]

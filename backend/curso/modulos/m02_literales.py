@@ -7,7 +7,7 @@ MODULO = Modulo(
     titulo="Números, runas y cadenas",
     explicacion=(
         "Un **literal** es un valor escrito tal cual en el código. Los enteros admiten cuatro bases: `42`, `0x2A`, `0o52` y `0b101010`. "
-        "El guion bajo separa cifras, como en `1_000_000`, pero siempre va entre dos de ellas.",
+        "El guion bajo separa cifras, como en `1_000_000`, pero nunca va al principio, al final ni dos veces seguidas.",
         "Una **runa** es un solo carácter entre comillas simples: `'a'`, `'ñ'` o `'\\n'`. Por dentro es un número entero.",
         "Una **cadena** entre comillas dobles cabe en una línea y entiende escapes como `\\n`. Entre acentos graves se escribe una cadena cruda: "
         "puede ocupar varias líneas y no interpreta nada.",
@@ -49,11 +49,10 @@ func main() {
 	fmt.Println("Habitantes:", habitantes)
 }
 ''',
-            pide=(pide("", "const habitantes = 1_000_000 ;", "const habitantes = 1000000 ;", "const habitantes = 1_000000 ;",
-                       "const habitantes = 1000_000 ;", texto="la constante `habitantes` con el valor de un millón"),
+            pide=(pide("", "const habitantes = 1000000 ;", texto="la constante `habitantes` con el valor de un millón"),
                   pide("main", 'fmt.Println("Habitantes:", habitantes) ;')),
             pistas=("El número no se llega a leer completo: es un error léxico.",
-                    "El guion bajo tiene que ir entre dos cifras.",
+                    "Entre dos cifras cabe un guion bajo, pero no dos.",
                     "Deja un solo `_` después del primer `1`."),
         ),
         Reto(
@@ -108,6 +107,7 @@ func main() {
 }
 ''',
             pide=(pide("", "saludo :=", texto="la declaración de `saludo`"), pide("", "fmt.Println(saludo) ;")),
+            error=pide("", "saludo :=", texto="el texto de `saludo`"),
             pistas=("Una cadena entre comillas dobles no puede pasar a la línea siguiente.",
                     "Hay un solo carácter que marca dónde termina el texto.",
                     "Borra la comilla doble del final de «Buenos días»."),

@@ -351,7 +351,8 @@ de reto:
 
 Califica el servidor, con el mismo análisis aislado de siempre: nunca ejecuta el
 código. Compara la fase y la regla de los errores, no sus mensajes, y busca en los
-tokens lo que el reto pide conservar (`pide`), en la función que corresponde. Por eso
+tokens lo que el reto pide conservar (`pide`), en la función que corresponde. El error
+provocado, además, tiene que estar donde dice el reto (`error`). Por eso
 no aprueba un programa vacío, ni borrar o comentar la línea que falla. Tampoco se
 aprueba copiando un programa del catálogo o de la documentación.
 

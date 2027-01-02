@@ -6,9 +6,10 @@ MODULO = Modulo(
     id="declaraciones",
     titulo="Declaraciones y ámbitos",
     explicacion=(
-        "Todo nombre se declara antes de usarse. `var edad int = 20` dice el tipo; `edad := 20` lo deduce y solo sirve dentro de una función.",
-        "Cada par de llaves abre un **bloque**, y un nombre existe desde su declaración hasta el final del bloque donde nació. "
-        "Un bloque interior ve los nombres de los exteriores, pero no al revés.",
+        "Todo nombre se declara. `var edad int = 20` dice el tipo; `edad := 20` lo deduce y solo sirve dentro de una función.",
+        "Cada par de llaves abre un **bloque**, y una variable local existe desde su declaración hasta el final del bloque donde nació. "
+        "Un bloque interior ve los nombres de los exteriores, pero no al revés. "
+        "Lo que se declara fuera de las funciones se ve en todo el paquete, también antes de su línea.",
         "Go rechaza las variables locales y los paquetes importados que no se usan. Y `:=` declara: para cambiar una variable que ya existe se usa `=`.",
     ),
     ejemplo='''package main
@@ -63,9 +64,13 @@ func main() {
 	fmt.Println(mensaje)
 }
 ''',
-            pide=(pide("main", "edad := 17 ;"), pide("main", "if edad >= 18 {"), pide("main", '"Puede votar" ;'),
-                  pide("main", '"Todavía no puede votar" ;'), pide("main", "} ; fmt.Println(mensaje) ;",
-                                                                 texto="`fmt.Println(mensaje)` después del `if`")),
+            pide=(pide("main", "edad := 17 ;"), pide(
+                "main",
+                'if edad >= 18 { mensaje = "Puede votar" ; } else { mensaje = "Todavía no puede votar" ; } ; fmt.Println(mensaje) ;',
+                'mensaje := "Todavía no puede votar" ; if edad >= 18 { mensaje = "Puede votar" ; } ; fmt.Println(mensaje) ;',
+                'var mensaje = "Todavía no puede votar" ; if edad >= 18 { mensaje = "Puede votar" ; } ; fmt.Println(mensaje) ;',
+                'var mensaje string = "Todavía no puede votar" ; if edad >= 18 { mensaje = "Puede votar" ; } ; fmt.Println(mensaje) ;',
+                texto="el `if`, que elige entre los dos mensajes, y justo después `fmt.Println(mensaje)`")),
             pistas=("Fíjate entre qué llaves se declara `mensaje`.",
                     "La variable tiene que nacer en el mismo bloque donde se imprime. Dentro del `if` solo cambia de valor.",
                     "Declara `var mensaje string` antes del `if` y usa `=` en lugar de `:=` en las dos ramas."),
@@ -124,6 +129,7 @@ func main() {
 }
 ''',
             pide=(pide("main", "intentos := 3 ;"), pide("main", 'fmt.Println("Intentos permitidos:"')),
+            error=pide("main", "intentos := 3 ;", texto="la declaración de `intentos`"),
             pistas=("Declarar una variable y cambiarla no cuenta como usarla: hay que leerla.",
                     "Solo una línea lee `intentos`. Cuida que `fmt` se siga usando.",
                     "Escribe el número `3` en lugar de `intentos` dentro de `fmt.Println`."),

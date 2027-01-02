@@ -22,7 +22,7 @@ func main() {
 	fmt.Println(total); fmt.Println("Fin")
 }
 ''',
-    nota="Las líneas que terminan en `+` continúan en la siguiente. El `;` escrito a mano solo hace falta para poner dos instrucciones en una línea.",
+    nota="Las líneas que terminan en `+` continúan en la siguiente. A mano, el `;` se escribe para separar las partes de un `for` o dos instrucciones en la misma línea.",
     secciones=("Semicolons",),
     retos=(
         Reto(
@@ -119,6 +119,7 @@ func main() {
 }
 ''',
             pide=(pide("", "ancho := 3"), pide("", "alto := 4"), pide("", 'fmt.Println("Área:", ancho * alto)')),
+            error=pide("", "ancho := 3", "alto := 4", 'fmt.Println("Área:"', texto="una de las tres instrucciones"),
             pistas=("Go solo agrega el `;` al final de una línea, no en medio.",
                     "Une las líneas 6 y 7.",
                     "Escribe `ancho := 3 alto := 4`."),
