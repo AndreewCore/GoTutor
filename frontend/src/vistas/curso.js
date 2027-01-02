@@ -2,7 +2,7 @@
 import {usuarioActual} from '../auth.js';
 import {MASCOT} from '../componentes.js';
 import {buscarCaso} from '../datos/catalogo.js';
-import {buscarModulo, cargarCurso, curso, retos} from '../datos/curso.js';
+import {buscarModulo, cargarCurso, curso} from '../datos/curso.js';
 import {cargarProgreso, faltaProgreso, olvidarProgreso, progreso} from '../datos/progreso.js';
 import {ui} from '../estado.js';
 import {codeView} from '../resaltado.js';
@@ -65,17 +65,26 @@ export function bindCurso(redibujar) {
 /** Aviso sobre dónde queda el progreso, cuando no se guarda o no se pudo leer. */
 export function avisoProgreso() {
   const aviso = (html, boton = '') => `<div class="cu-aviso"><p>${html}</p>${boton}</div>`;
-  if (!curso().guarda) return aviso('<b>Tu progreso no se guardará.</b> Este servidor no tiene conexión con la nube. Puedes practicar y comprobar tus soluciones igual.');
+  if (!curso().guarda) return aviso('<b>Tu progreso no se guardará.</b> Este servidor no tiene conexión con la nube.');
   if (usuarioActual().invitado) {
-    return aviso('<b>Practicas como invitado.</b> Comprueba tus soluciones cuanto quieras; para guardar lo que apruebes necesitas una cuenta.',
+    return aviso('<b>Practicas como invitado.</b> Para guardar lo que apruebes necesitas una cuenta.',
       '<button class="btn sm" data-act="login">Iniciar sesión con Google</button>');
   }
   if (progreso().fallo) return aviso('<b>No se pudo leer tu progreso.</b> Lo que apruebes se guardará igual.', '<button class="btn sm" data-act="curso-reintentar">Reintentar</button>');
   return '';
 }
 
-/** Barra de avance con su texto. */
-const avance = (hechos, total, que) => `<div class="cu-avance"><progress max="${total}" value="${hechos}" aria-label="${que}"></progress><span>${hechos} de ${total} ${que}</span></div>`;
+/**
+ * Barra de avance dividida en secciones, cada una `[hechos, total]`.
+ * La cifra exacta solo se anuncia a los lectores de pantalla: a la vista basta la barra.
+ */
+function avance(nombre, secciones) {
+  const suma = i => secciones.reduce((n, s) => n + s[i], 0), n = suma(0), total = suma(1);
+  return `<div class="cu-avance"><span aria-hidden="true">${nombre}</span><div class="cu-barra" role="progressbar" aria-label="${nombre}" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${n}" aria-valuetext="${n} de ${total}">${secciones.map(([v, max]) => `<progress max="${max}" value="${v}" aria-hidden="true"></progress>`).join('')}</div></div>`;
+}
+
+/** Una sección por elemento, con los `n` primeros llenos. */
+const unoAUno = (n, total) => Array.from({length:total}, (_, i) => [i < n ? 1 : 0, 1]);
 
 /** Cuántos ids están en un mapa del progreso. */
 const hechos = (ids, mapa) => ids.filter(id => mapa[id]).length;
@@ -84,25 +93,23 @@ const hechos = (ids, mapa) => ids.filter(id => mapa[id]).length;
 
 function tarjeta(m, i) {
   const p = progreso(), total = m.retos.length, n = hechos(m.retos.map(r => r.id), p.retos);
-  const datos = conProgreso() ? avance(n, total, 'retos') + avance(hechos(m.casos, p.casos), m.casos.length, 'casos vistos')
-    : `<p class="cu-avance">${total} retos, ${m.casos.length} casos</p>`;
-  return `<li class="card cu-modulo"><div class="card-h"><span class="pill ${n === total ? 'ok' : 'muted'}">Módulo ${i + 1}</span><h2><a href="#curso/${m.id}">${esc(m.titulo)}</a></h2></div>
-    <div class="cu-avances">${datos}</div></li>`;
+  const datos = conProgreso() ? `<div class="cu-avances">${avance('Retos', unoAUno(n, total))}${avance('Casos', unoAUno(hechos(m.casos, p.casos), m.casos.length))}</div>` : '';
+  return `<li class="card cu-modulo"><div class="card-h"><span class="pill ${n === total ? 'ok' : 'muted'}">Módulo ${i + 1}</span><h2><a href="#curso/${m.id}">${esc(m.titulo)}</a></h2></div>${datos}</li>`;
 }
 
 function lista() {
-  const {modulos} = curso(), p = progreso(), todos = retos(), casos = modulos.flatMap(m => m.casos);
-  const sigue = todos.find(r => !p.retos[r.id]);
+  const {modulos} = curso(), p = progreso();
+  const sigue = modulos.findIndex(m => m.retos.some(r => !p.retos[r.id]));
   const guarda = conProgreso();
   return `<div class="page curso">
-    <div class="intro">${MASCOT}<div><h1>Curso de Go</h1><p>${modulos.length} módulos cortos. Cada uno explica una idea, la muestra en un programa y termina con retos que califica el analizador.</p></div>
+    <div class="intro">${MASCOT}<div><h1>Curso de Go</h1><p>${modulos.length} módulos cortos, cada uno con un ejemplo y retos.</p></div>
       <aside class="card blank start"><h2>${guarda ? 'Mi progreso' : 'Empieza aquí'}</h2>
-        ${guarda ? avance(hechos(todos.map(r => r.id), p.retos), todos.length, 'retos aprobados') + avance(hechos(casos, p.casos), casos.length, 'casos vistos') : '<p>Los módulos van en orden, pero puedes entrar a cualquiera.</p>'}
-        ${sigue ? `<a class="btn primary sm" href="#reto/${sigue.id}">${guarda && Object.keys(p.retos).length ? 'Seguir con' : 'Primer reto:'} ${esc(sigue.titulo)}</a>` : '<p><b>Aprobaste todos los retos.</b></p>'}</aside>
+        ${guarda ? avance('Retos', modulos.map(m => [hechos(m.retos.map(r => r.id), p.retos), m.retos.length])) + avance('Casos', modulos.map(m => [hechos(m.casos, p.casos), m.casos.length])) : ''}
+        ${sigue < 0 ? '<p><b>Aprobaste todos los retos.</b></p>' : `<a class="btn primary sm" href="#curso/${modulos[sigue].id}">${guarda && Object.keys(p.retos).length ? 'Seguir' : 'Empezar'} módulo ${sigue + 1}</a>`}</aside>
     </div>
     ${avisoProgreso()}
     <ol class="grid cu-modulos">${modulos.map(tarjeta).join('')}</ol>
-    <p class="cu-pie">Un <b>caso visto</b> es un programa del catálogo de errores que analizaste tal cual con tu cuenta. Muestra que recorriste el catálogo, no que lo aprendiste: para eso están los retos.</p>
+    ${guarda ? '<p class="cu-pie"><b>Casos:</b> programas del catálogo que analizaste tal cual. Verlos no demuestra que los aprendiste; para eso están los retos.</p>' : ''}
   </div>`;
 }
 
@@ -130,7 +137,7 @@ function modulo(m) {
     ${avisoProgreso()}
     <ul class="cu-retos">${m.retos.map(filaReto).join('')}</ul>
     <h2>Casos del catálogo</h2>
-    <p>Programas cortos que rompen las reglas de este módulo. Analízalos para ver cómo se detecta cada error. Con tu cuenta quedan como vistos.</p>
+    <p>Analízalos para ver cómo se detecta cada error.</p>
     <ul class="cu-casos">${m.casos.map(filaCaso).join('')}</ul>
     <nav class="cu-nav" aria-label="Otros módulos">${antes ? `<a class="btn" href="#curso/${antes.id}">‹ ${esc(antes.titulo)}</a>` : '<span></span>'}${despues ? `<a class="btn" href="#curso/${despues.id}">${esc(despues.titulo)} ›</a>` : ''}</nav>
   </article>`;

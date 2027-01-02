@@ -561,13 +561,14 @@ pre,textarea,.an text,.caja button,.ar-info code,.ed-code *,.gutter,.ttype,.tbl 
 .cu-modulo h2 a{color:inherit;text-decoration:none}
 /* Toda la tarjeta lleva al módulo, con un solo enlace para el teclado. */
 .cu-modulo h2 a::after{content:"";position:absolute;inset:0;border-radius:var(--radius)}
-.cu-avances{display:grid;gap:4px;margin-top:auto;padding:4px 16px 14px}
-.cu-avance{margin:0;display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
-.cu-avance progress{flex:1;min-width:60px;height:8px;appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--line)}
-.cu-avance progress::-webkit-progress-bar{background:var(--line)}
-.cu-avance progress::-webkit-progress-value{background:var(--accent)}
-.cu-avance progress::-moz-progress-bar{background:var(--accent)}
-.cu-avance span{flex:0 0 auto}
+.cu-avances{display:grid;gap:6px;margin-top:auto;padding:4px 16px 14px}
+.cu-avance{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.cu-avance span{flex:0 0 40px}
+.cu-barra{flex:1;min-width:0;display:flex;gap:3px}
+.cu-barra progress{flex:1 1 0;width:0;min-width:0;height:8px;appearance:none;border:0;border-radius:3px;overflow:hidden;background:var(--line)}
+.cu-barra progress::-webkit-progress-bar{background:var(--line)}
+.cu-barra progress::-webkit-progress-value{background:var(--accent)}
+.cu-barra progress::-moz-progress-bar{background:var(--accent)}
 .start .cu-avance{align-self:stretch}
 .card.start .btn{max-width:100%;white-space:normal}
 .cu-pie{margin-top:28px;font-size:13.5px;color:var(--muted);max-width:80ch}
