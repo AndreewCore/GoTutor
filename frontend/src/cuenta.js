@@ -147,16 +147,16 @@ export async function recargar() {
   route();
 }
 
-/** Descarga un JSON con los datos de la cuenta y todos sus programas, leídos de la nube. */
+/** Descarga un JSON con los datos de la cuenta, sus programas y su progreso, leídos de la nube. */
 export async function descargarDatos() {
   const {uid} = usuarioActual();
   try {
     const completo = await G.sincronizado();
-    const [cuenta, programas] = await Promise.all([datosDeCuenta(), almacenFirestore.listar(uid)]);
+    const [cuenta, programas, curso] = await Promise.all([datosDeCuenta(), almacenFirestore.listar(uid), almacenFirestore.leerProgreso(uid)]);
     // La sesión pudo cambiar durante la lectura, y la descarga quedaría a la vista de otra persona.
     if (usuarioActual().uid !== uid) { toast('La sesión cambió: no se descargó nada'); return; }
     const fecha = new Date().toISOString();
-    descargar(`gotutor-datos-${fecha.slice(0, 10)}.json`, JSON.stringify({exportado:fecha, cuenta, programas}, null, 2), 'application/json');
+    descargar(`gotutor-datos-${fecha.slice(0, 10)}.json`, JSON.stringify({exportado:fecha, cuenta, programas, curso}, null, 2), 'application/json');
     if (!completo) toast('La descarga no incluye los cambios que aún no se guardan en tu cuenta');
   } catch (err) {
     toast(mensajeNube(err));
@@ -168,7 +168,7 @@ export function ofrecerEliminar() {
   const {uid} = usuarioActual();
   openModal({
     title:'Eliminar tu cuenta',
-    body:`<p>Se borrarán de la nube todos tus programas, con sus notas, y tu cuenta de GoTutor. No se puede deshacer. Tu cuenta de Google no cambia.</p>
+    body:`<p>Se borrarán de la nube todos tus programas, con sus notas, tu progreso en el curso y tu cuenta de GoTutor. No se puede deshacer. Tu cuenta de Google no cambia.</p>
       <p>Google te pedirá confirmar que eres tú. El borrador de Análisis libre se queda en este navegador.</p>`,
     actions:[
       {label:'Cancelar', cls:'ghost', run:closeModal},
@@ -178,7 +178,7 @@ export function ofrecerEliminar() {
   });
 }
 
-/** Elimina los programas y después la cuenta `uid`: al revés, ya no habría permiso para borrarlos. */
+/** Elimina los programas y el progreso, y después la cuenta `uid`: al revés, ya no habría permiso para borrarlos. */
 async function eliminarCuenta(uid) {
   if (uid !== usuarioActual().uid) return;
   const operacion = nuevoId();
@@ -216,7 +216,7 @@ async function eliminarCuenta(uid) {
 function avisarIncompleta(uid, err) {
   openModal({
     title:'Tu cuenta no se eliminó del todo',
-    body:`<p>${esc(mensajeNube(err))}</p><p>Algunos de tus programas, o todos, ya pudieron borrarse. En Guardados están los que quedan. Reintenta para terminar.</p>`,
+    body:`<p>${esc(mensajeNube(err))}</p><p>Tu progreso en el curso y algunos de tus programas, o todos, ya pudieron borrarse. En Guardados están los que quedan. Reintenta para terminar.</p>`,
     actions:[
       {label:'Dejarlo así', cls:'ghost', run:closeModal},
       {label:'Reintentar', cls:'danger', submit:true, run:() => { closeModal(); eliminarCuenta(uid); }}

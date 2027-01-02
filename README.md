@@ -32,6 +32,7 @@ GoTutor/
 │   ├── trabajador.py         proceso hijo: analiza un programa con límites y termina
 │   ├── aislamiento.py        lanza ese proceso y reparte los cupos
 │   ├── tasa.py               límite de peticiones por IP y por cuenta
+│   ├── progreso.py           guarda en Firestore los retos aprobados
 │   ├── identidad.py          reconoce la cuenta por su token de Firebase
 │   ├── curso/                módulos y retos del curso, y quién aprueba
 │   ├── app.py                API Flask (análisis y curso)
@@ -108,6 +109,8 @@ modelo del [árbol interactivo](#árbol-interactivo). Las cuentas se prueban con
   el límite por IP y una batería de entradas hostiles que pasa por la API real.
 - `test_identidad.py`: tokens de sesión firmados con una clave de prueba: vencidos,
   alterados, de otro proyecto o sin firma.
+- `test_progreso.py`: qué se escribe en la nube, con un Firestore falso: cuentas que se
+  eliminan, conflictos, fallos y claves mal puestas.
 - `test_imports.py`: falla si el analizador importa un módulo fuera de la lista
   permitida o usa `eval`, `exec` o un proceso.
 - `test_probar.py`: los scripts `probar_*.py` escriben solo el log de su fase
@@ -360,6 +363,25 @@ aprueba copiando un programa del catálogo o de la documentación.
   basa, y de él salen la fase y la regla.
 - `calificador.py`: decide si un resultado del analizador aprueba un reto.
 
+### Progreso
+
+Solo el servidor marca un reto como aprobado. Cuando un intento con sesión aprueba,
+`backend/progreso.py` lo anota en `usuarios/{uid}/curso/progreso`, con la fecha de
+Firestore. El navegador lee ese documento, pero las reglas le prohíben escribirlo.
+
+- **Permiso.** El servidor usa una cuenta de servicio con cuatro permisos:
+  `datastore.databases.get` y `datastore.entities.get`, `.create` y `.update`. No puede
+  borrar ni listar. Su clave JSON va en `GOTUTOR_FIREBASE_CREDENCIAL` y nunca en el
+  repositorio. Al publicar en Vercel conviene cambiarla por su federación de identidades,
+  que no usa claves: solo cambia `_credencial()`.
+- **Sin clave**, los retos se califican igual y la respuesta avisa que no se guardaron.
+- **Cuentas eliminadas.** Un token vale hasta una hora después de eliminar la cuenta. Por
+  eso cada escritura comprueba, en la misma transacción, la marca de eliminación. El
+  navegador no puede borrarla: si la eliminación falla, la cuenta se reabre para guardar
+  programas, pero el progreso vuelve a guardarse dos horas después.
+- **Cuota.** Aprobar un reto cuesta 2 lecturas y 1 escritura; repetirlo, solo las lecturas,
+  y un intento fallido, nada.
+
 Las soluciones no se envían al navegador con el curso, pero el repositorio es público:
 quien las busque en GitHub las encuentra.
 
@@ -388,6 +410,7 @@ que hay que evitar es que una entrada agote el servidor.
 | `GOTUTOR_ANALISIS_POR_MINUTO` | Límite por IP | `60` |
 | `GOTUTOR_ANALISIS_POR_CUENTA` | Límite por cuenta, además del de IP | `60` |
 | `GOTUTOR_FIREBASE_PROYECTO` | Id del proyecto de Firebase; permite el [inicio de sesión](#cuentas-y-nube) en las cabeceras y verifica los tokens | vacío |
+| `GOTUTOR_FIREBASE_CREDENCIAL` | Secreto: clave JSON de la cuenta de servicio que guarda el [progreso](#progreso) | vacío: no se guarda |
 
 ## Árbol interactivo
 
@@ -501,8 +524,10 @@ peticiones) o 503 (sin cupo). Los dos últimos traen `Retry-After`.
 
 `GET /api/curso` devuelve los módulos y los retos, sin soluciones.
 `POST /api/curso/retos/<id>` con `{"codigo": "..."}` califica un intento y responde
-`{"aprobado": false, "motivos": ["…"], "fases": {…}}`, con las fases de arriba. Da los
-mismos errores que el análisis, y 404 si el reto no existe.
+`{"aprobado": false, "motivos": ["…"], "fases": {…}, "progreso": null}`, con las fases de
+arriba. Da los mismos errores que el análisis, y 404 si el reto no existe. Si aprueba,
+`progreso` dice qué pasó al guardarlo: `guardado`, `invitado`, `no_disponible` (el servidor
+no tiene clave), `eliminada` (la cuenta) o `fallo`.
 
 ## Cuentas y nube
 
@@ -531,8 +556,8 @@ reglas rechacen lo que guarde otra pestaña o dispositivo. El [aviso de privacid
 `#privacidad`: si cambia qué se guarda o adónde se envía, hay que actualizarlo.
 
 Con sesión, cada análisis lleva el token de Firebase en `Authorization: Bearer`.
-`backend/identidad.py` comprueba su firma con las claves públicas de Google, así que
-el servidor no necesita una clave de servicio. Un token vale hasta que vence, una
+`backend/identidad.py` comprueba su firma con las claves públicas de Google, sin usar la
+clave de servicio, que solo hace falta para guardar el [progreso](#progreso). Un token vale hasta que vence, una
 hora como máximo, aunque la sesión se cierre o la cuenta se elimine antes.
 
 ### Probar sin un proyecto de Firebase
@@ -542,12 +567,13 @@ Los emuladores necesitan Java 25 o posterior. Copia `frontend/.env.example` a
 `VITE_FIREBASE_PROJECT_ID` y cualquier texto en las otras tres. Luego, en
 `frontend/`, `pnpm emuladores` en una terminal y `pnpm dev` en otra. Para que Flask
 también verifique la sesión, arráncalo con
-`GOTUTOR_FIREBASE_PROYECTO=demo-gotutor FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099`.
-Con esa segunda variable acepta tokens sin firma: por eso solo arranca si el proyecto
-empieza con `demo-`.
+`GOTUTOR_FIREBASE_PROYECTO=demo-gotutor FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080`.
+Con la segunda variable acepta tokens sin firma, y con la tercera guarda el progreso en el
+emulador: por eso solo arranca si el proyecto empieza con `demo-`.
 
-`pnpm test:nube` levanta los emuladores y comprueba las reglas, el almacén y el
-paso de programas con el SDK real. No puede correr a la vez que `pnpm emuladores`.
+`pnpm test:nube` levanta los emuladores y comprueba las reglas, el almacén, el
+paso de programas y el progreso del curso con el SDK real y Flask, que necesita las
+dependencias de `backend/`. No puede correr a la vez que `pnpm emuladores`.
 
 ### Conectar un proyecto real
 
@@ -561,6 +587,8 @@ paso de programas con el SDK real. No puede correr a la vez que `pnpm emuladores
 5. Arranca el servidor con `GOTUTOR_FIREBASE_PROYECTO=<id>`, para que las cabeceras
    permitan el inicio de sesión. Solo admite el dominio `<id>.firebaseapp.com` como
    `VITE_FIREBASE_AUTH_DOMAIN`.
+6. Para guardar el progreso del curso, crea una cuenta de servicio con los permisos de
+   [Progreso](#progreso) y pon su clave JSON en `GOTUTOR_FIREBASE_CREDENCIAL`.
 
 ## Integración continua
 
