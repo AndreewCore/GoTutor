@@ -73,7 +73,7 @@ func main() {
         ),
         Reto(
             id="expresiones-etiqueta", tipo="corrige", titulo="Un texto más un número",
-            enunciado="En esa misma línea, `etiqueta` debe unir el texto «Precio: » con el valor de la variable `precio`. Usa `fmt.Sprint`, `fmt.Sprintf` o `strconv.Itoa`, que está en el paquete `strconv`.",
+            enunciado="En esa misma línea, `etiqueta` debe unir el texto «Precio: », con su espacio al final, y el valor de la variable `precio`. Usa `fmt.Sprint`, `fmt.Sprintf` o `strconv.Itoa`, que está en el paquete `strconv`.",
             caso="string-concatenation-1",
             inicial='''package main
 

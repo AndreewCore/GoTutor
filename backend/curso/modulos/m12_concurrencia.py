@@ -113,7 +113,7 @@ func main() {
 }
 ''',
             pide=(pide("despedir", 'fmt.Println("Adiós") ;'),
-                  pide("main", 'defer despedir() ; fmt.Println("Trabajando") ;', texto="el `defer` de `despedir` antes de imprimir «Trabajando»")),
+                  pide("main", 'func main() { defer despedir() ; fmt.Println("Trabajando") ;', texto="el `defer` de `despedir` en la primera línea de `main`, y después «Trabajando»")),
             pistas=("`despedir` es el nombre de la función. ¿Cómo se pide que se ejecute?",
                     "Después de `defer` va una llamada completa.",
                     "Escribe `defer despedir()`."),

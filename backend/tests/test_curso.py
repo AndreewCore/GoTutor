@@ -169,6 +169,8 @@ class PruebasCalificador(unittest.TestCase):
             ("tipos-promedio", "float64(suma) / float64(cantidad)", "(float64(suma) / float64(cantidad))", True),
             ("structs-puntero", "&Contador{valor: 10}", "&Contador{10}", True),
             ("structs-puntero", "&Contador{valor: 10}", "&Contador{}", False),
+            ("colecciones-ultima", "notas[2]", "notas[len(notas)-1]", True),
+            ("concurrencia-defer", "defer despedir()", 'fmt.Println("Inicio")\n\tdefer despedir()', False),
             *(("tipos-constante", "impuesto = 12", f"impuesto {op} 4", True) for op in ("%=", "&=", "|=", "^=", "&^=", "<<=", ">>=")),
         ):
             with self.subTest(id_, nuevo=nuevo):

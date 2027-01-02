@@ -29,7 +29,7 @@ func main() {
     retos=(
         Reto(
             id="colecciones-ultima", tipo="corrige", titulo="La última nota",
-            enunciado="El programa quiere mostrar la última de las tres notas, pero se pasa del final del arreglo.",
+            enunciado="El programa quiere mostrar la última de las tres notas, pero se pasa del final del arreglo. Corrige el índice: pon el número que corresponde o calcúlalo con `len(notas)`.",
             caso="index-expressions-2",
             inicial='''package main
 
