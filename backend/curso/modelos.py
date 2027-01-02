@@ -38,7 +38,7 @@ class Reto:
     provoca: `inicial` es válido y hay que causar el error de `caso`, solo ese y en `error`.
 
     `caso` es el id del catálogo en el que se basa: de él salen la fase y la regla.
-    `solucion` y `pistas` no van en el contenido público (ver publico() en __init__.py).
+    `solucion` y `pistas` no van en el contenido público: se piden de una en una (ayuda.py).
     """
 
     id: str

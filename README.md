@@ -382,6 +382,13 @@ Firestore. El navegador lee ese documento, pero las reglas le prohíben escribir
 - **Cuota.** Aprobar un reto cuesta 2 lecturas y 1 escritura; repetirlo, solo las lecturas,
   y un intento fallido, nada.
 
+### Pistas
+
+`POST /api/curso/retos/<id>/ayuda` da la pista que sigue: hay tres, cada una más directa, y
+después la solución, solo si ya hubo un intento propio. El servidor no guarda ese avance:
+va en un **pase** firmado que el navegador devuelve en cada petición (`curso/ayuda.py`).
+La firma sale de la clave de servicio; sin ella, los pases valen hasta reiniciar.
+
 Las soluciones no se envían al navegador con el curso, pero el repositorio es público:
 quien las busque en GitHub las encuentra.
 
@@ -523,11 +530,15 @@ análisis pasó el tiempo, la memoria o el tamaño de respuesta), 429 (demasiada
 peticiones) o 503 (sin cupo). Los dos últimos traen `Retry-After`.
 
 `GET /api/curso` devuelve los módulos y los retos, sin soluciones.
-`POST /api/curso/retos/<id>` con `{"codigo": "..."}` califica un intento y responde
-`{"aprobado": false, "motivos": ["…"], "fases": {…}, "progreso": null}`, con las fases de
+`POST /api/curso/retos/<id>` con `{"codigo": "...", "pase": "..."}` califica un intento y responde
+`{"aprobado": false, "motivos": ["…"], "fases": {…}, "progreso": null, "pase": "…"}`, con las fases de
 arriba. Da los mismos errores que el análisis, y 404 si el reto no existe. Si aprueba,
 `progreso` dice qué pasó al guardarlo: `guardado`, `invitado`, `no_disponible` (el servidor
-no tiene clave), `eliminada` (la cuenta) o `fallo`.
+no tiene clave), `eliminada` (la cuenta) o `fallo`; y llega `solucion` en lugar de `pase`.
+
+`POST /api/curso/retos/<id>/ayuda` con `{"pase": "..."}` responde
+`{"tipo": "pista", "numero": 1, "texto": "…", "pase": "…"}` o, al final,
+`{"tipo": "solucion", "texto": "…", "pase": "…"}`. Da 409 si falta un intento para ver la solución.
 
 ## Cuentas y nube
 

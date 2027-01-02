@@ -93,6 +93,8 @@ limite = LimiteDeTasa(int(os.environ.get("GOTUTOR_ANALISIS_POR_MINUTO", 60)))
 limite_cuenta = LimiteDeTasa(int(os.environ.get("GOTUTOR_ANALISIS_POR_CUENTA", 60)))
 verificador = Verificador(PROYECTO) if PROYECTO else None
 nube = progreso.abrir(PROYECTO)
+# La clave de servicio es el único secreto que comparten todas las instancias del servidor.
+pases = curso.Pases(os.environ.get("GOTUTOR_FIREBASE_CREDENCIAL", ""))
 
 
 @app.after_request
@@ -221,24 +223,48 @@ def _guardar_aprobado(uid: str | None, id_reto: str) -> str:
     return "guardado"
 
 
+def _reto(id_reto: str) -> curso.Reto:
+    """Reto por id; termina la petición con un 404 si no existe."""
+    if id_reto not in curso.RETOS:
+        _rechazar("Ese reto no existe.", 404)
+    return curso.RETOS[id_reto]
+
+
 @app.post("/api/curso/retos/<id_reto>")
 def calificar(id_reto: str):
-    """Recibe {codigo} y dice si aprueba el reto, con los motivos y los errores de cada fase.
+    """Recibe {codigo, pase} y dice si aprueba el reto, con los motivos y los errores de cada fase.
 
     Es el único lugar que marca un reto como aprobado. `progreso` dice si quedó guardado.
+    Al aprobar llega también la solución de referencia, para compararla.
     """
-    reto = curso.RETOS.get(id_reto)
-    if reto is None:
-        _rechazar("Ese reto no existe.", 404)
+    reto = _reto(id_reto)
     cliente, uid = _cliente()
     # Sin logs, ni siquiera en local: el código de un reto no se guarda en ningún sitio.
     try:
-        resultado = json.loads(_analizar(_datos(), "main.go", False, cliente))
+        datos = _datos()
+        resultado = json.loads(_analizar(datos, "main.go", False, cliente))
     except RecursionError:  # el análisis admite más niveles que el lector de JSON
         _rechazar("El programa tiene demasiados niveles anidados para calificarlo.", 422)
     motivos = curso.calificar(reto, resultado)
-    estado = None if motivos else _guardar_aprobado(uid, reto.id)
-    return jsonify(aprobado=not motivos, motivos=motivos, fases=resultado["fases"], progreso=estado)
+    respuesta = {"aprobado": not motivos, "motivos": motivos, "fases": resultado["fases"], "progreso": None}
+    if not motivos:
+        return jsonify(respuesta | {"progreso": _guardar_aprobado(uid, reto.id), "solucion": reto.solucion})
+    avance = pases.leer(reto, datos.get("pase"))
+    intento = avance.intento or curso.es_intento(reto, datos["codigo"])
+    return jsonify(respuesta | {"pase": pases.dar(reto, curso.Avance(avance.pistas, intento))})
+
+
+@app.post("/api/curso/retos/<id_reto>/ayuda")
+def ayudar(id_reto: str):
+    """Recibe {pase} y da la pista que sigue o, al final, la solución, con el pase nuevo."""
+    reto = _reto(id_reto)
+    if espera := limite.espera(clave_de_ip(request.remote_addr)):
+        _rechazar("Hiciste muchas peticiones seguidas. Espera unos segundos e inténtalo de nuevo.", 429, espera)
+    try:
+        ayuda, avance = curso.siguiente(reto, pases.leer(reto, _datos().get("pase")))
+    except curso.FaltaIntento:
+        _rechazar("Antes de ver la solución, comprueba al menos un intento tuyo.", 409)
+    return jsonify(ayuda | {"pase": pases.dar(reto, avance)})
 
 
 @app.get("/", defaults={"ruta": ""})

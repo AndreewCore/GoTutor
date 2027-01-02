@@ -235,7 +235,7 @@ class PruebasApi(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         self.assertEqual([m["id"] for m in r.json["modulos"]], [m.id for m in curso.MODULOS])
         claves = {k for m in r.json["modulos"] for reto in m["retos"] for k in reto}
-        self.assertEqual(claves, {"id", "tipo", "titulo", "enunciado", "inicial", "pide", "regla", "error"})
+        self.assertEqual(claves, {"id", "tipo", "titulo", "enunciado", "inicial", "pide", "regla", "error", "pistas"})
         textos = json.dumps(r.json, ensure_ascii=False)
         for reto in RETOS:
             self.assertNotIn(json.dumps(reto.solucion, ensure_ascii=False), textos)
@@ -245,10 +245,11 @@ class PruebasApi(unittest.TestCase):
     def test_calificar(self):
         r = self.calificar(codigo=self.reto.solucion)
         self.assertEqual((r.status_code, r.json["aprobado"], r.json["motivos"]), (200, True, []))
+        self.assertEqual(r.json["solucion"], self.reto.solucion)
         r = self.calificar(codigo=self.reto.inicial.replace("\n", "\r\n"))
         self.assertFalse(r.json["aprobado"])
         self.assertEqual(r.json["fases"]["sem"]["errores"][0]["linea"], 7)
-        self.assertNotIn(self.reto.solucion, r.get_data(as_text=True))
+        self.assertNotIn("solucion", r.json)
 
     def test_peticiones_mal_formadas(self):
         self.assertEqual(self.calificar("no-existe", codigo="").status_code, 404)
@@ -274,6 +275,74 @@ class PruebasApi(unittest.TestCase):
                 mock.patch.object(modulo_app.aislamiento, "analizar", wraps=modulo_app.aislamiento.analizar) as analizar_aislado:
             self.calificar(codigo=self.reto.solucion)
         self.assertIs(analizar_aislado.call_args.args[2], False)
+
+
+class PruebasAyuda(unittest.TestCase):
+    def setUp(self):
+        limite.reiniciar()
+        self.cliente = app.test_client()
+        self.reto = curso.RETOS["declaraciones-saldo"]
+
+    def pedir(self, pase=None, reto=None):
+        """Pide la ayuda que sigue."""
+        return self.cliente.post(f"/api/curso/retos/{reto or self.reto.id}/ayuda", json={"pase": pase})
+
+    def intentar(self, codigo, pase=None):
+        """Envía un intento y devuelve su pase."""
+        return self.cliente.post(f"/api/curso/retos/{self.reto.id}", json={"codigo": codigo, "pase": pase}).json["pase"]
+
+    def las_tres(self, pase=None):
+        """Pide las tres pistas y devuelve los textos y el último pase."""
+        textos = []
+        for _ in range(3):
+            r = self.pedir(pase).json
+            textos.append((r["tipo"], r["texto"]))
+            pase = r["pase"]
+        return textos, pase
+
+    def test_las_pistas_van_en_orden_y_la_solucion_al_final(self):
+        textos, pase = self.las_tres()
+        self.assertEqual(textos, [("pista", p) for p in self.reto.pistas])
+        # Sin un intento propio no hay solución.
+        r = self.pedir(pase)
+        self.assertEqual(r.status_code, 409)
+        self.assertNotIn("texto", r.json)
+        # El código inicial o uno vacío no son un intento, ni con otros espacios.
+        for codigo in ("", " \n", self.reto.inicial, self.reto.inicial.replace("\t", "  ").replace("\n", "\r\n")):
+            self.assertEqual(self.pedir(self.intentar(codigo, pase)).status_code, 409)
+        r = self.pedir(self.intentar(self.reto.inicial.replace("120", "12"), pase))
+        self.assertEqual((r.status_code, r.json["tipo"], r.json["texto"]), (200, "solucion", self.reto.solucion))
+
+    def test_el_intento_puede_ir_antes_de_las_pistas(self):
+        textos, pase = self.las_tres(self.intentar("package main\n"))
+        self.assertEqual([t for t, _ in textos], ["pista"] * 3)
+        self.assertEqual(self.pedir(pase).json["tipo"], "solucion")
+
+    def test_un_pase_que_no_es_valido_empieza_de_cero(self):
+        _, bueno = self.las_tres(self.intentar("package main\n"))
+        self.assertTrue(bueno.startswith("3i."))
+        firma = bueno.partition(".")[2]
+        ajeno = curso.Pases("otra clave").dar(self.reto, curso.Avance(3, True))
+        for malo in (None, 5, [], "", ".", "3i", "3i.", f"3i.{'0' * 64}", f"2i.{firma}", f"3-.{firma}", f"3i.{firma}ñ", ajeno):
+            with self.subTest(pase=malo):
+                self.assertEqual(self.pedir(malo).json["numero"], 1)
+        # Ni vale para otro reto.
+        self.assertEqual(self.pedir(bueno, "tokens-moneda").json["numero"], 1)
+
+    def test_el_secreto_se_comparte_entre_servidores_y_no_se_ve(self):
+        avance = curso.Avance(2, False)
+        pase = curso.Pases("SECRETO").dar(self.reto, avance)
+        self.assertEqual(curso.Pases("SECRETO").leer(self.reto, pase), avance)
+        self.assertNotIn("SECRETO", pase)
+        self.assertEqual(curso.Pases().leer(self.reto, pase), curso.Avance())
+        # Sin un secreto de verdad, la firma no se puede adivinar.
+        for vacio in ("", " ", "\n\t "):
+            self.assertEqual(curso.Pases(vacio).leer(self.reto, curso.Pases(vacio).dar(self.reto, avance)), curso.Avance())
+
+    def test_reto_inexistente_y_limite(self):
+        self.assertEqual(self.pedir(reto="no-existe").status_code, 404)
+        with mock.patch.object(limite, "espera", return_value=3):
+            self.assertEqual(self.pedir().status_code, 429)
 
 
 if __name__ == "__main__":
