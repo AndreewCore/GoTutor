@@ -33,6 +33,3 @@ export function toast(msg, tag) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.remove(), 2800);
 }
-
-/** Aviso estándar para lo que todavía no está conectado. */
-export const notImplToast = () => toast('Función no implementada', 'Pendiente');

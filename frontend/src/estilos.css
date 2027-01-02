@@ -548,3 +548,71 @@ pre,textarea,.an text,.caja button,.ar-info code,.ed-code *,.gutter,.ttype,.tbl 
 @media (max-width:700px){
   .doc-punto{grid-template-columns:minmax(0,1fr)}
 }
+
+/* ============================================================
+   Curso: módulos y retos
+   ============================================================ */
+.curso code{font:.92em var(--f-code);padding:1px 5px;border-radius:6px;background:var(--surface-2);border:1px solid var(--line);overflow-wrap:anywhere}
+.cu-aviso{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:0 0 20px;padding:10px 16px;background:var(--sun-soft);border-radius:14px;font-size:14px}
+.cu-aviso p{margin:0;flex:1 1 260px}
+.cu-modulos{list-style:none;margin:0;padding:0;grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr))}
+.cu-modulo{position:relative}
+.cu-modulo:hover{border-color:var(--accent)}
+.cu-modulo h2 a{color:inherit;text-decoration:none}
+/* Toda la tarjeta lleva al módulo, con un solo enlace para el teclado. */
+.cu-modulo h2 a::after{content:"";position:absolute;inset:0;border-radius:var(--radius)}
+.cu-avances{display:grid;gap:4px;margin-top:auto;padding:4px 16px 14px}
+.cu-avance{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--muted)}
+.cu-avance progress{flex:1;min-width:60px;height:8px;appearance:none;border:0;border-radius:999px;overflow:hidden;background:var(--line)}
+.cu-avance progress::-webkit-progress-bar{background:var(--line)}
+.cu-avance progress::-webkit-progress-value{background:var(--accent)}
+.cu-avance progress::-moz-progress-bar{background:var(--accent)}
+.cu-avance span{flex:0 0 auto}
+.start .cu-avance{align-self:stretch}
+.card.start .btn{max-width:100%;white-space:normal}
+.cu-pie{margin-top:28px;font-size:13.5px;color:var(--muted);max-width:80ch}
+.cu-uno{max-width:860px}
+.cu-uno h1,.re h1{font-weight:800;font-size:28px;letter-spacing:-.01em}
+.cu-uno > h2{font-weight:800;font-size:21px;margin:32px 0 10px}
+.cu-uno > p{line-height:1.6;max-width:72ch}
+.cu-ejemplo .btn{margin-left:auto}
+.cu-retos,.cu-casos{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.cu-reto{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;background:var(--surface);border:var(--bw) solid var(--line);border-radius:14px;color:inherit;text-decoration:none}
+.cu-reto:hover{border-color:var(--accent)}
+.cu-reto small{display:block;color:var(--muted);font-size:13px}
+.cu-casos li{display:flex;align-items:center;gap:8px 12px;padding:8px 12px;background:var(--surface);border:1px solid var(--line);border-radius:12px;font-size:14px}
+.cu-msg{flex:1;min-width:0;overflow-wrap:anywhere}
+.cu-casos .pill,.cu-casos .btn{flex:none}
+.cu-nav{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;margin-top:36px}
+.re-tit{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px}
+.re-enun{font-size:16px;line-height:1.6;max-width:78ch;margin:8px 0}
+.re-meta{margin:8px 0;font-size:14px;color:var(--muted);line-height:1.7}
+.re-cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:var(--gap);align-items:start;margin-top:18px}
+.re-lado{display:grid;gap:var(--gap);min-width:0}
+.re-cols .ed-scroll{min-height:260px;max-height:60vh}
+.re-cols .sbar{margin:0;font-family:var(--f-ui);font-size:12.5px}
+.re-cols .ed-scroll .gutter{min-width:44px}
+.re-pide{padding:10px 16px 12px;border-top:1px dashed var(--line);font-size:14px}
+.re-pide summary,.re-sol summary{cursor:pointer;font-weight:700}
+.re-pide ul{margin:8px 0 0;padding-left:20px;line-height:1.7}
+.re-lado .pb{padding:12px 16px 16px}
+.re-lado .errs{padding:6px 0 0}
+.re-lado .sec-title{padding:0;margin-top:14px}
+.re-texto{margin:0 0 8px;font-size:14px;line-height:1.55}
+.re-motivos,.re-pistas{margin:0 0 10px;padding-left:22px;font-size:14px;line-height:1.6}
+.re-pistas:empty{display:none}
+.re-pistas li + li,.re-motivos li + li{margin-top:6px}
+.re-ok{padding:12px 16px;border-radius:14px;background:var(--ok-soft)}
+.re-ok > b{color:var(--ok);font-size:17px}
+.re-ok p{margin:4px 0 10px;font-size:14px}
+.re-sol{margin:12px 0}
+.re-sol .ed-scroll{margin-top:8px;border:1px solid var(--line);border-radius:10px;min-height:0}
+.btn[aria-disabled="true"]{opacity:.65;cursor:progress}
+@media (max-width:1000px){
+  .re-cols{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:700px){
+  .cu-casos li{flex-wrap:wrap}
+  .cu-msg{flex-basis:100%;order:-1}
+  .cu-casos .btn{margin-left:auto}
+}

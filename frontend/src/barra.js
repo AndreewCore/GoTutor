@@ -10,7 +10,7 @@ const GOOGLE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4"
 function menuPerfil(u) {
   const n = G.todos().length;
   const who = `<div class="who"><span class="avatar">${esc(u.initials)}</span><div><b>${esc(u.name)}</b>${u.email ? `<small>${esc(u.email)}</small>` : ''}<small>${esc(u.course)}${u.group ? `, ${esc(u.group)}` : ''}</small></div></div>`;
-  const privacidad = '<a role="menuitem" href="#privacidad" data-act="privacidad">Aviso de privacidad</a>';
+  const privacidad = '<a role="menuitem" href="#privacidad" data-act="cerrar-menu">Aviso de privacidad</a>';
   if (u.invitado) {
     return `${who}
       <div class="stat"><b>${plural(n, 'programa guardado', 'programas guardados')}</b></div>
@@ -21,7 +21,7 @@ function menuPerfil(u) {
   return `${who}
     <div class="stat"><b>${plural(n, 'programa guardado', 'programas guardados')}</b> en tu cuenta</div>
     <button role="menuitem" data-act="pasar">Pasar programas de este navegador</button>
-    <button role="menuitem" data-act="ni">Mi progreso</button>
+    <a role="menuitem" href="#curso" data-act="cerrar-menu">Mi progreso</a>
     <div class="sep"></div>
     <button role="menuitem" data-act="descargar-datos">Descargar mis datos</button>
     <button role="menuitem" data-act="eliminar-cuenta">Eliminar cuenta</button>
@@ -51,11 +51,12 @@ export function cerrarMenu() {
 /** Dibuja la barra superior completa. */
 export function renderBar() {
   const u = usuarioActual();
-  const navView = ui.view === 'guardado' ? 'guardados' : ui.view;
+  const navView = {guardado:'guardados', reto:'curso'}[ui.view] || ui.view;
   const link = (id, label, extra = '') => `<a href="#${id}" ${navView === id ? 'aria-current="page"' : ''}>${label}${extra}</a>`;
   $('#appbar').innerHTML = `
     <a class="brand" href="#libre"><span class="logo" aria-hidden="true">Go</span><span class="bn">GoTutor</span></a>
     <nav class="nav" aria-label="Secciones">
+      ${link('curso', 'Curso')}
       ${link('ejemplos', 'Ejemplos')}
       ${link('libre', 'Análisis libre')}
       ${link('guardados', 'Guardados', `<span class="count">${G.todos().length}</span>`)}

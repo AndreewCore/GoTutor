@@ -9,7 +9,7 @@ export const viewPrivacidad = () => `<div class="page"><article class="texto">
   <p>Actualizado el ${ACTUALIZADO}. GoTutor es un proyecto educativo personal de <a href="https://github.com/AndreewCore">AndreewCore</a>. No tiene publicidad ni vende datos.</p>
 
   <h2>Sin iniciar sesión</h2>
-  <p>Tus programas, tus notas, el borrador y el tema elegido se guardan solo en este navegador. Se borran si eliminas los datos del sitio.</p>
+  <p>Tus programas, tus notas, el borrador, tu trabajo en los retos del curso y el tema elegido se guardan solo en este navegador. Se borran si eliminas los datos del sitio.</p>
 
   <h2>Con tu cuenta de Google</h2>
   <p>Al entrar, Google entrega tu nombre, tu correo, la dirección de tu foto y un identificador. GoTutor no ve tu contraseña ni accede a tu Gmail, tu Drive u otros servicios. En tu cuenta se guardan:</p>
@@ -18,7 +18,7 @@ export const viewPrivacidad = () => `<div class="page"><article class="texto">
     <li>los programas que guardas, con sus nombres, notas y fechas;</li>
     <li>los retos del curso que apruebas y los ejemplos con error de la documentación que analizas, con la fecha de cada uno. El código con el que resuelves un reto no se guarda.</li>
   </ul>
-  <p>Se usan solo para que encuentres tus programas y tu progreso en cualquier dispositivo y para limitar el abuso del servicio. El borrador de Análisis libre no se sube, y se queda en el navegador aunque cierres la sesión: bórralo si usas un equipo compartido.</p>
+  <p>Se usan solo para que encuentres tus programas y tu progreso en cualquier dispositivo y para limitar el abuso del servicio. El borrador de Análisis libre y tu trabajo en los retos no se suben, y se quedan en el navegador aunque cierres la sesión: borra los datos del sitio si usas un equipo compartido.</p>
 
   <h2>Al analizar un programa o resolver un reto</h2>
   <p>El código y el nombre del archivo se envían al servidor de GoTutor, que los analiza como texto y los descarta, junto con el resultado, al responder. Con sesión se envía además una credencial temporal de Firebase, que el servidor comprueba y no guarda. Si con tu cuenta apruebas un reto o analizas un ejemplo de la documentación, el servidor lo anota en ella. Para limitar las peticiones, el servidor cuenta en memoria las de cada dirección IP y de cada cuenta. El proveedor donde se publique el sitio puede llevar su propio registro de conexiones.</p>
