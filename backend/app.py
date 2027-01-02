@@ -192,11 +192,19 @@ def _analizar(datos: dict, archivo: str, escribir_logs: bool, cliente: str) -> b
 
 @app.post("/api/analizar")
 def analizar():
-    """Recibe {codigo, archivo} y devuelve el resultado de las tres fases."""
-    cliente, _ = _cliente()
+    """Recibe {codigo, archivo} y devuelve el resultado de las tres fases.
+
+    Un caso del catálogo, analizado tal cual y con sesión, queda como visto en la cuenta.
+    """
+    cliente, uid = _cliente()
     datos = _datos()
     archivo = str(datos.get("archivo") or "main.go")[:120]
-    return Response(_analizar(datos, archivo, app.config["LOGS"], cliente), mimetype="application/json")
+    respuesta = Response(_analizar(datos, archivo, app.config["LOGS"], cliente), mimetype="application/json")
+    caso = uid and nube and curso.caso_de(datos["codigo"].replace("\r\n", "\n"))
+    if caso and _guardar(uid, caso, "ver") == "guardado":
+        # En una cabecera: el cuerpo llega ya armado del proceso que analiza.
+        respuesta.headers["X-GoTutor-Caso"] = caso
+    return respuesta
 
 
 @app.get("/api/curso")
@@ -205,8 +213,8 @@ def ver_curso():
     return jsonify(modulos=curso.publico(), guarda=nube is not None)
 
 
-def _guardar_aprobado(uid: str | None, id_reto: str) -> str:
-    """Guarda un reto aprobado y dice qué pasó: invitado, no_disponible, guardado, eliminada o fallo."""
+def _guardar(uid: str | None, id_: str, accion: str) -> str:
+    """Anota un reto (`aprobar`) o un caso (`ver`) y dice qué pasó: invitado, no_disponible, guardado, eliminada o fallo."""
     if nube is None:
         # Antes que lo demás: a un invitado no hay que pedirle una sesión que no serviría.
         return "no_disponible"
@@ -214,7 +222,7 @@ def _guardar_aprobado(uid: str | None, id_reto: str) -> str:
         # Una sesión que no se pudo verificar no es un invitado: el alumno espera que se guarde.
         return "fallo" if verificador and "Authorization" in request.headers else "invitado"
     try:
-        nube.aprobar(uid, id_reto)
+        getattr(nube, accion)(uid, id_)
     except progreso.CuentaEliminada:
         return "eliminada"
     except progreso.SinGuardar as exc:
@@ -248,7 +256,7 @@ def calificar(id_reto: str):
     motivos = curso.calificar(reto, resultado)
     respuesta = {"aprobado": not motivos, "motivos": motivos, "fases": resultado["fases"], "progreso": None}
     if not motivos:
-        return jsonify(respuesta | {"progreso": _guardar_aprobado(uid, reto.id), "solucion": reto.solucion})
+        return jsonify(respuesta | {"progreso": _guardar(uid, reto.id, "aprobar"), "solucion": reto.solucion})
     avance = pases.leer(reto, datos.get("pase"))
     intento = avance.intento or curso.es_intento(reto, datos["codigo"])
     return jsonify(respuesta | {"pase": pases.dar(reto, curso.Avance(avance.pistas, intento))})

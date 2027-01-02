@@ -367,8 +367,13 @@ aprueba copiando un programa del catálogo o de la documentación.
 
 Solo el servidor marca un reto como aprobado. Cuando un intento con sesión aprueba,
 `backend/progreso.py` lo anota en `usuarios/{uid}/curso/progreso`, con la fecha de
-Firestore. El navegador lee ese documento, pero las reglas le prohíben escribirlo.
+Firestore; también los casos vistos. El navegador lee ese documento, pero las reglas le prohíben escribirlo.
 
+- **Casos vistos.** Un caso del catálogo cuenta como visto cuando alguien con sesión analiza
+  su programa tal cual (el botón «Analizar» de Documentación o del curso) y el análisis
+  termina; lo anota `/api/analizar`. Cambiarlo, o abrir la corrección, no cuenta. Sirve para
+  la mención «Catálogo completo» del certificado, y demuestra que se recorrió el catálogo, no
+  que se aprendió: para eso están los retos.
 - **Permiso.** El servidor usa una cuenta de servicio con cuatro permisos:
   `datastore.databases.get` y `datastore.entities.get`, `.create` y `.update`. No puede
   borrar ni listar. Su clave JSON va en `GOTUTOR_FIREBASE_CREDENCIAL` y nunca en el
@@ -379,8 +384,9 @@ Firestore. El navegador lee ese documento, pero las reglas le prohíben escribir
   eso cada escritura comprueba, en la misma transacción, la marca de eliminación. El
   navegador no puede borrarla: si la eliminación falla, la cuenta se reabre para guardar
   programas, pero el progreso vuelve a guardarse dos horas después.
-- **Cuota.** Aprobar un reto cuesta 2 lecturas y 1 escritura; repetirlo, solo las lecturas,
-  y un intento fallido, nada.
+- **Cuota.** Aprobar un reto o ver un caso cuesta 2 lecturas y 1 escritura; repetirlo, solo
+  las lecturas, y un intento fallido o analizar código propio, nada. Una cuenta que termina
+  todo hace unas 200 escrituras en total.
 
 ### Pistas
 

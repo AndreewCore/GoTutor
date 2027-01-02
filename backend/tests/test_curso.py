@@ -52,6 +52,11 @@ class PruebasContenido(unittest.TestCase):
         casos = [id_ for m in curso.publico() for id_ in m["casos"]]
         self.assertEqual(sorted(casos), sorted(curso.CASOS))
 
+    def test_cada_codigo_es_de_un_solo_caso(self):
+        """Un caso visto se reconoce por su código."""
+        for id_, caso in curso.CASOS.items():
+            self.assertEqual(curso.caso_de(caso["codigo"]), id_)
+
     def test_los_ejemplos_no_tienen_errores(self):
         for m in curso.MODULOS:
             with self.subTest(m.id):

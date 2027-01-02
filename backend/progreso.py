@@ -1,7 +1,8 @@
 """Guarda en Firestore el progreso del curso, lo único que el servidor escribe de una cuenta.
 
-Un documento por cuenta, usuarios/{uid}/curso/progreso = {retos: {id: fecha}}. El
-navegador lo lee directamente, pero firestore.rules le prohíbe escribirlo.
+Un documento por cuenta, usuarios/{uid}/curso/progreso = {retos: {id: fecha}, casos:
+{id: fecha}}: los retos aprobados y los casos del catálogo analizados. El navegador lo
+lee directamente, pero firestore.rules le prohíbe escribirlo.
 
 Se usa la API REST y no el cliente de Firestore: leer la marca de eliminación y el
 progreso, y abrir la transacción, caben en una sola petición, con un tiempo máximo.
@@ -97,6 +98,10 @@ class Progreso:
         """
         self._marcar(uid, "retos", reto)
 
+    def ver(self, uid: str, caso: str) -> None:
+        """Marca un caso del catálogo como visto. Mismas reglas que aprobar()."""
+        self._marcar(uid, "casos", caso)
+
     def _marcar(self, uid: str, campo: str, id_: str) -> None:
         """Agrega `id_` al mapa `campo` del progreso, si no estaba."""
         # El uid sale de un token verificado, pero termina en una ruta.
@@ -114,7 +119,9 @@ class Progreso:
             partes = self._pedir("batchGet", {"documents": [marca, progreso], "newTransaction": {"readWrite": opciones}})
             if partes is None:
                 continue
-            anterior = next(p["transaction"] for p in partes if p.get("transaction"))
+            anterior = next((p["transaction"] for p in partes if p.get("transaction")), None)
+            if not anterior:
+                raise SinGuardar("respuesta sin transacción")
             docs = {p["found"]["name"]: p["found"] for p in partes if "found" in p}
             eliminada = marca in docs and _vigente(docs[marca])
             hechos = docs.get(progreso, {}).get("fields", {}).get(campo, {}).get("mapValue", {}).get("fields", {})

@@ -57,11 +57,12 @@ export async function actualizar(id, cambios, base, uid) {
 /** Progreso del curso de la cuenta `uid`. Lo escribe el servidor; aquí solo se lee y se borra. */
 const progreso = (F, db, uid) => F.doc(db, 'usuarios', uid, 'curso', 'progreso');
 
-/** Progreso de la cuenta `uid`: {retos:{id: fecha ISO}}. Vacío si todavía no aprobó nada. */
+/** Progreso de la cuenta `uid`: {retos, casos}, cada uno {id: fecha ISO}. Vacíos si aún no hay nada. */
 export async function leerProgreso(uid) {
   const {db, F} = await conectar();
-  const {retos = {}} = (await F.getDoc(progreso(F, db, uid))).data() || {};
-  return {retos:Object.fromEntries(Object.entries(retos).map(([id, fecha]) => [id, fecha.toDate().toISOString()]))};
+  const {retos = {}, casos = {}} = (await F.getDoc(progreso(F, db, uid))).data() || {};
+  const conFechas = mapa => Object.fromEntries(Object.entries(mapa).map(([id, fecha]) => [id, fecha.toDate().toISOString()]));
+  return {retos:conFechas(retos), casos:conFechas(casos)};
 }
 
 /** Elimina un programa del usuario `uid`. */

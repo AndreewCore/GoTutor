@@ -94,6 +94,11 @@ class PruebasEscritura(unittest.TestCase):
         hecho = {"retos": {"mapValue": {"fields": {RETO.id: {"timestampValue": "2027-01-01T00:00:00Z"}}}}}
         self.assertEqual(self.aprobar(lectura(("curso/progreso", hecho)), COMMIT).escrituras(), [])
 
+    def test_caso_visto(self):
+        falso = Firestore(lectura(), COMMIT)
+        progreso.Progreso(PROYECTO, "http://x", lambda: falso).ver("ana", "characters-1")
+        self.assertEqual(falso.escrituras()[0]["transform"]["fieldTransforms"][0]["fieldPath"], "casos.`characters-1`")
+
     def test_cuenta_que_se_elimina(self):
         for horas in (0, 1, 1.99):
             with self.subTest(horas=horas), self.assertRaises(progreso.CuentaEliminada):
@@ -119,7 +124,7 @@ class PruebasEscritura(unittest.TestCase):
             self.aprobar(*[lectura(), CONFLICTO] * progreso.INTENTOS)
 
     def test_los_fallos_no_cuentan_de_quien_son(self):
-        for falla in ((429, {}), (403, {}), (500, {}), requests.ConnectionError("…/usuarios/ana"), requests.Timeout("ana")):
+        for falla in ((429, {}), (403, {}), (500, {}), (200, []), (200, [{}]), requests.ConnectionError("…/usuarios/ana"), requests.Timeout("ana")):
             with self.subTest(falla=falla), self.assertRaises(progreso.SinGuardar) as e:
                 self.aprobar(falla)
             self.assertNotIn("ana", str(e.exception))
@@ -191,6 +196,34 @@ class PruebasApi(unittest.TestCase):
                                    json={"codigo": RETO.inicial, "aprobado": True, "uid": "beto", "motivos": []})
         self.assertFalse(r.json["aprobado"])
         self.nube.aprobar.assert_not_called()
+
+    def analizar(self, codigo, **cabeceras):
+        """Analiza un programa y devuelve la respuesta."""
+        return app.test_client().post("/api/analizar", json={"codigo": codigo}, headers=cabeceras)
+
+    def test_caso_visto(self):
+        for id_, caso in list(curso.CASOS.items())[:3]:
+            for codigo in (caso["codigo"], caso["codigo"].replace("\n", "\r\n")):
+                r = self.analizar(codigo, Authorization="Bearer ana")
+                self.assertEqual((r.status_code, r.headers["X-GoTutor-Caso"]), (200, id_))
+                self.nube.ver.assert_called_with("ana", id_)
+        self.nube.aprobar.assert_not_called()
+
+    def test_lo_que_no_cuenta_como_visto(self):
+        caso = curso.CASOS["characters-1"]
+        respuestas = [self.analizar(caso["codigo"]), *(self.analizar(c, Authorization="Bearer ana") for c in (
+            "", caso["corregido"], caso["codigo"] + " ", caso["codigo"].replace("precio", "costo")))]
+        self.nube.ver.assert_not_called()
+        # Tampoco si el análisis no llegó a terminar.
+        with mock.patch.object(aislamiento, "analizar", side_effect=aislamiento.AnalisisInterrumpido("x")):
+            self.assertEqual(self.analizar(caso["codigo"], Authorization="Bearer ana").status_code, 422)
+        self.nube.ver.assert_not_called()
+        # Ni se anuncia si no se guardó; el análisis llega igual.
+        self.nube.ver.side_effect = progreso.SinGuardar("x")
+        respuestas.append(self.analizar(caso["codigo"], Authorization="Bearer ana"))
+        for r in respuestas:
+            self.assertEqual(r.status_code, 200)
+            self.assertNotIn("X-GoTutor-Caso", r.headers)
 
     def test_invitado(self):
         self.assertEqual(self.calificar(RETO.solucion).json["progreso"], "invitado")
