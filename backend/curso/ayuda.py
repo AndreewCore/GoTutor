@@ -32,7 +32,8 @@ class Pases:
 
     def __init__(self, secreto: str = ""):
         """Sin `secreto`, los pases valen solo para este proceso y hasta que se reinicie."""
-        semilla = secreto.encode() or secrets.token_bytes(32)
+        # Una credencial de solo espacios no es un secreto: daría una firma que cualquiera puede repetir.
+        semilla = secreto.strip().encode() or secrets.token_bytes(32)
         # Derivada, para que de un pase no se pueda sacar nada sobre el secreto original.
         self._clave = hmac.digest(semilla, b"gotutor: pases de ayuda", hashlib.sha256)
 

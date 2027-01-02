@@ -335,6 +335,9 @@ class PruebasAyuda(unittest.TestCase):
         self.assertEqual(curso.Pases("SECRETO").leer(self.reto, pase), avance)
         self.assertNotIn("SECRETO", pase)
         self.assertEqual(curso.Pases().leer(self.reto, pase), curso.Avance())
+        # Sin un secreto de verdad, la firma no se puede adivinar.
+        for vacio in ("", " ", "\n\t "):
+            self.assertEqual(curso.Pases(vacio).leer(self.reto, curso.Pases(vacio).dar(self.reto, avance)), curso.Avance())
 
     def test_reto_inexistente_y_limite(self):
         self.assertEqual(self.pedir(reto="no-existe").status_code, 404)
