@@ -24,10 +24,22 @@ export function faltaProgreso() {
   return !!uid && (actual.uid !== uid || Date.now() - actual.leido > VIGENCIA);
 }
 
+// Lectura en curso: {uid, promesa}. Cambiar de vista mientras tanto no debe empezar otra.
+let leyendo = null;
+
 /** Lo lee de la nube. Si no se puede, conserva lo que había y lo indica en `fallo`. */
-export async function cargarProgreso() {
+export function cargarProgreso() {
   const {uid} = usuarioActual();
-  if (!uid) return;
+  if (!uid) return Promise.resolve();
+  if (leyendo?.uid !== uid) {
+    const esta = {uid, promesa:leer(uid).finally(() => { if (leyendo === esta) leyendo = null; })};
+    leyendo = esta;
+  }
+  return leyendo.promesa;
+}
+
+/** Hace la lectura de la cuenta `uid`. */
+async function leer(uid) {
   const previo = progreso();
   const leido = await almacen.leerProgreso(uid).catch(err => { console.error(err); return null; });
   // La sesión pudo cambiar mientras se leía.

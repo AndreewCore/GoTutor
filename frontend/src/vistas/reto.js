@@ -1,5 +1,6 @@
 /** Vista de un reto: enunciado, editor, calificación y pistas. */
 import * as api from '../api.js';
+import {usuarioActual} from '../auth.js';
 import {errorsHTML, todosLosErrores} from '../componentes.js';
 import {PHASES} from '../datos/tutor.js';
 import {buscarReto, guardarTrabajo, retos, trabajoDe} from '../datos/curso.js';
@@ -9,7 +10,7 @@ import {codeView, gutterHTML, highlight, linesHTML} from '../resaltado.js';
 import {$, esc} from '../util.js';
 import {avisoProgreso, conCurso, pillFase, pillReto, texto} from './curso.js';
 
-/** Última calificación: {id, codigo, data}. `data` es la respuesta de la API. */
+/** Última calificación: {uid, id, codigo, data}. `data` es la respuesta de la API. */
 let ultima = null;
 // Una petición a la vez: dos pistas seguidas se pisarían el pase.
 let ocupado = false;
@@ -26,8 +27,8 @@ const GUARDADO = {
 /** Reto abierto. */
 const abierto = () => buscarReto(ui.param).reto;
 
-/** La última calificación, si es de este reto y el código no cambió. */
-const vigente = (id, codigo) => ultima && ultima.id === id && ultima.codigo === codigo ? ultima.data : null;
+/** La última calificación, si es de este reto y de esta sesión, y el código no cambió. */
+const vigente = (id, codigo) => ultima && ultima.uid === usuarioActual().uid && ultima.id === id && ultima.codigo === codigo ? ultima.data : null;
 
 /* ---------- Resultado ---------- */
 
@@ -42,7 +43,7 @@ function erroresHTML(data) {
 function resultadoHTML(reto, codigo) {
   const data = vigente(reto.id, codigo);
   if (!data) {
-    return `<p class="re-texto">${ultima?.id === reto.id ? 'Cambiaste el código. Compruébalo otra vez.' : 'Cuando creas que está listo, pulsa <b>Comprobar</b>.'} El programa se analiza, pero no se ejecuta.</p>`;
+    return `<p class="re-texto">${ultima?.id === reto.id && ultima.codigo !== codigo ? 'Cambiaste el código. Compruébalo otra vez.' : 'Cuando creas que está listo, pulsa <b>Comprobar</b>.'} El programa se analiza, pero no se ejecuta.</p>`;
   }
   if (!data.aprobado) {
     return `<p class="re-texto"><b>Todavía no.</b></p><ul class="re-motivos">${data.motivos.map(m => `<li>${texto(m)}</li>`).join('')}</ul>${erroresHTML(data)}`;
@@ -147,12 +148,12 @@ const sigueAbierto = id => ui.view === 'reto' && ui.param === id && !!$('#ta');
 /** Envía el programa a calificar. */
 export async function comprobarReto() {
   if (ocupado || !$('#ta')) return;
-  const reto = abierto(), codigo = $('#ta').value;
+  const reto = abierto(), codigo = $('#ta').value, {uid} = usuarioActual();
   bloquear(true);
   try {
     const data = await api.calificar(reto.id, codigo, trabajoDe(reto).pase);
     if (data.pase) guardarTrabajo(reto.id, {pase:data.pase});
-    ultima = {id:reto.id, codigo, data};
+    ultima = {uid, id:reto.id, codigo, data};
   } catch (err) {
     toast(err.message);
   } finally {
@@ -182,8 +183,10 @@ export async function pedirAyuda() {
     toast(err.message);
   } finally {
     if (sigueAbierto(reto.id)) {
+      // El botón se redibuja y pierde el foco; si el alumno ya volvió al editor, no se le quita.
+      const enBoton = document.activeElement?.dataset.act === 'reto-ayuda';
       $('#re-pistas').innerHTML = pistasHTML(reto);
-      $('[data-act="reto-ayuda"]')?.focus();
+      if (enBoton) $('[data-act="reto-ayuda"]')?.focus();
     }
     bloquear(false);
   }

@@ -113,7 +113,9 @@ test('la interfaz refleja lo que guardó el servidor, y solo en la cuenta que lo
     assert.deepEqual(vistos(), [[RETO], [CASOS[0].id]]);
     progreso.olvidarProgreso();
     assert.equal(progreso.faltaProgreso(), true);
-    await progreso.cargarProgreso();
+    const primera = progreso.cargarProgreso();
+    assert.equal(progreso.cargarProgreso(), primera, 'dos vistas comparten la misma lectura');
+    await primera;
     assert.deepEqual([vistos(), progreso.faltaProgreso()], [[[RETO], [CASOS[0].id]], false]);
 
     // Al entrar otra cuenta no se ve nada de la anterior, ni se anota lo que llegue tarde.
