@@ -43,7 +43,7 @@ GoTutor/
 │   └── tests/                pruebas de la integración
 └── frontend/                 Vite + JavaScript sin framework (pnpm)
     └── src/
-        ├── vistas/           Ejemplos, Análisis libre, Guardados, Cuaderno, Documentación, Privacidad
+        ├── vistas/           Curso, Reto, Ejemplos, Análisis libre, Guardados, Cuaderno, Documentación, Privacidad
         ├── datos/            ejemplos, reglas de la especificación, textos del tutor y guardados
         ├── estilos.css       paletas clara y oscura, y estilos de toda la interfaz
         ├── nube/             conexión con Firebase: inicio de sesión con Google
@@ -362,6 +362,10 @@ aprueba copiando un programa del catálogo o de la documentación.
 - `modulos/`: un archivo por módulo. Cada reto cita el caso del catálogo en el que se
   basa, y de él salen la fase y la regla.
 - `calificador.py`: decide si un resultado del analizador aprueba un reto.
+
+En la interfaz, `#curso` muestra los módulos, `#curso/<módulo>` su explicación, sus retos y
+sus casos, y `#reto/<id>` el editor. Lo que se escribe en un reto y las pistas vistas se
+quedan en el navegador.
 
 ### Progreso
 
