@@ -4,13 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import {after, before, beforeEach, test} from 'node:test';
-import {fileURLToPath} from 'node:url';
-import {createServer} from 'vite';
-
-Object.assign(process.env, {
-  VITE_FIREBASE_API_KEY:'demo', VITE_FIREBASE_AUTH_DOMAIN:'demo-gotutor.firebaseapp.com',
-  VITE_FIREBASE_PROJECT_ID:'demo-gotutor', VITE_FIREBASE_APP_ID:'demo', VITE_FIREBASE_EMULADOR:'1'
-});
+import {entrarCon, montar} from './apoyo.js';
 
 // localStorage mínimo: el modo invitado guarda allí sus programas.
 const datos = new Map();
@@ -20,12 +14,7 @@ Object.defineProperty(globalThis, 'localStorage', {configurable:true, value:{
 
 let vite, nube, almacen, migracion, conexion, navegador, local, semilla, ana, beto;
 
-/** Entra como un usuario de Google inventado (el emulador acepta tokens sin firma) y da su uid. */
-async function entrar(sub) {
-  const {auth, A} = conexion;
-  const token = JSON.stringify({sub, email:`${sub}@example.com`, email_verified:true});
-  return (await A.signInWithCredential(auth, A.GoogleAuthProvider.credential(token))).user.uid;
-}
+const entrar = sub => entrarCon(conexion, sub);
 
 /** Programa válido, con los cambios dados. */
 const programa = (cambios = {}) => ({
@@ -42,12 +31,7 @@ const documento = cambios => { const {id, ...d} = programa(cambios); return d; }
 const rechaza = (promesa, caso) => assert.rejects(promesa, {code:'permission-denied'}, caso);
 
 before(async () => {
-  vite = await createServer({
-    root:fileURLToPath(new URL('../..', import.meta.url)), appType:'custom', logLevel:'error',
-    server:{middlewareMode:true, ws:false}, optimizeDeps:{noDiscovery:true},
-    // La versión de Firebase para Node no incluye la ventana de Google: se carga la del navegador.
-    ssr:{noExternal:[/firebase/], resolve:{conditions:['browser', 'module', 'import', 'default']}}
-  });
+  vite = await montar();
   nube = await vite.ssrLoadModule('/src/nube/firebase.js');
   almacen = await vite.ssrLoadModule('/src/datos/almacen-firestore.js');
   migracion = await vite.ssrLoadModule('/src/datos/migracion.js');
@@ -102,7 +86,7 @@ test('sin sesión no hay acceso a ninguna cuenta', async () => {
 });
 
 test('fuera de los guardados no se puede escribir, ni siquiera en la cuenta propia', async () => {
-  for (const ruta of [`usuarios/${ana}`, `usuarios/${ana}/progreso/s-uno`, `usuarios/${ana}/guardados/s-uno/x/y`, 'otros/s-uno']) {
+  for (const ruta of [`usuarios/${ana}`, `usuarios/${ana}/curso/otro`, `usuarios/${ana}/guardados/s-uno/x/y`, 'otros/s-uno']) {
     await rechaza(escribir(ruta, documento()), ruta);
   }
 });

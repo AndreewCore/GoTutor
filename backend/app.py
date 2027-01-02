@@ -13,6 +13,9 @@ Variables de entorno:
   GOTUTOR_FIREBASE_PROYECTO    id del proyecto de Firebase. Permite en las cabeceras lo que
                                necesita el inicio de sesión y verifica los tokens; vacío, solo
                                hay modo invitado
+  GOTUTOR_FIREBASE_CREDENCIAL  clave JSON de la cuenta de servicio que guarda el progreso del curso.
+                               Es un secreto: nunca va en el repositorio. Vacía, los retos se
+                               califican pero no se guardan
 """
 
 from __future__ import annotations
@@ -28,6 +31,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 import aislamiento
 import curso
+import progreso
 from identidad import SesionInvalida, SinVerificar, Verificador, token_de
 from tasa import LimiteDeTasa, clave_de_ip
 
@@ -88,6 +92,7 @@ if _proxies := int(os.environ.get("GOTUTOR_PROXIES", 0)):
 limite = LimiteDeTasa(int(os.environ.get("GOTUTOR_ANALISIS_POR_MINUTO", 60)))
 limite_cuenta = LimiteDeTasa(int(os.environ.get("GOTUTOR_ANALISIS_POR_CUENTA", 60)))
 verificador = Verificador(PROYECTO) if PROYECTO else None
+nube = progreso.abrir(PROYECTO)
 
 
 @app.after_request
@@ -140,18 +145,19 @@ def salud():
     return jsonify(ok=True)
 
 
-def _cliente() -> str:
-    """Aplica los límites de tasa y devuelve la clave con la que se reparten los cupos."""
+def _cliente() -> tuple[str, str | None]:
+    """Aplica los límites de tasa. Devuelve la clave con la que se reparten los cupos y la cuenta, si hay."""
     cliente = clave_de_ip(request.remote_addr)
     espera = limite.espera(cliente)
     # El límite por IP va primero: también frena a quien manda tokens inventados.
-    if not espera and (uid := cuenta_actual()):
+    uid = None if espera else cuenta_actual()
+    if uid:
         # Los cupos simultáneos pasan a contarse por cuenta: en un aula, muchas comparten la IP.
         cliente = f"cuenta:{uid}"
         espera = limite_cuenta.espera(cliente)
     if espera:
         _rechazar("Hiciste muchos análisis seguidos. Espera unos segundos e inténtalo de nuevo.", 429, espera)
-    return cliente
+    return cliente, uid
 
 
 def _datos() -> dict:
@@ -185,7 +191,7 @@ def _analizar(datos: dict, archivo: str, escribir_logs: bool, cliente: str) -> b
 @app.post("/api/analizar")
 def analizar():
     """Recibe {codigo, archivo} y devuelve el resultado de las tres fases."""
-    cliente = _cliente()
+    cliente, _ = _cliente()
     datos = _datos()
     archivo = str(datos.get("archivo") or "main.go")[:120]
     return Response(_analizar(datos, archivo, app.config["LOGS"], cliente), mimetype="application/json")
@@ -193,24 +199,45 @@ def analizar():
 
 @app.get("/api/curso")
 def ver_curso():
-    """Módulos y retos del curso, sin soluciones."""
-    return jsonify(modulos=curso.publico())
+    """Módulos y retos del curso, sin soluciones, y si este servidor puede guardar el progreso."""
+    return jsonify(modulos=curso.publico(), guarda=nube is not None)
+
+
+def _guardar_aprobado(uid: str | None, id_reto: str) -> str:
+    """Guarda un reto aprobado y dice qué pasó: invitado, no_disponible, guardado, eliminada o fallo."""
+    if uid is None:
+        # Una sesión que no se pudo verificar no es un invitado: el alumno espera que se guarde.
+        return "fallo" if verificador and "Authorization" in request.headers else "invitado"
+    if nube is None:
+        return "no_disponible"
+    try:
+        nube.aprobar(uid, id_reto)
+    except progreso.CuentaEliminada:
+        return "eliminada"
+    except progreso.SinGuardar as exc:
+        app.logger.warning("No se pudo guardar el progreso: %s", exc)
+        return "fallo"
+    return "guardado"
 
 
 @app.post("/api/curso/retos/<id_reto>")
 def calificar(id_reto: str):
-    """Recibe {codigo} y dice si aprueba el reto, con los motivos y los errores de cada fase."""
+    """Recibe {codigo} y dice si aprueba el reto, con los motivos y los errores de cada fase.
+
+    Es el único lugar que marca un reto como aprobado. `progreso` dice si quedó guardado.
+    """
     reto = curso.RETOS.get(id_reto)
     if reto is None:
         _rechazar("Ese reto no existe.", 404)
-    cliente = _cliente()
+    cliente, uid = _cliente()
     # Sin logs, ni siquiera en local: el código de un reto no se guarda en ningún sitio.
     try:
         resultado = json.loads(_analizar(_datos(), "main.go", False, cliente))
     except RecursionError:  # el análisis admite más niveles que el lector de JSON
         _rechazar("El programa tiene demasiados niveles anidados para calificarlo.", 422)
     motivos = curso.calificar(reto, resultado)
-    return jsonify(aprobado=not motivos, motivos=motivos, fases=resultado["fases"])
+    estado = None if motivos else _guardar_aprobado(uid, reto.id)
+    return jsonify(aprobado=not motivos, motivos=motivos, fases=resultado["fases"], progreso=estado)
 
 
 @app.get("/", defaults={"ruta": ""})

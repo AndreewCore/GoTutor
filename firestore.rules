@@ -46,6 +46,13 @@ service cloud.firestore {
             && request.time < resource.data.desde + duration.value(5, 'm'));
     }
 
+    // Los retos aprobados y los casos vistos los escribe solo el servidor (backend/progreso.py),
+    // que no pasa por estas reglas. El dueño los lee, y los borra solo al eliminar su cuenta.
+    match /usuarios/{uid}/curso/progreso {
+      allow get: if esDueno(uid);
+      allow delete: if esDueno(uid) && seElimina(uid);
+    }
+
     match /usuarios/{uid}/guardados/{id} {
       allow read, delete: if esDueno(uid);
       // El id termina en enlaces de la página: solo letras, números y guiones.

@@ -54,6 +54,16 @@ export async function actualizar(id, cambios, base, uid) {
   });
 }
 
+/** Progreso del curso de la cuenta `uid`. Lo escribe el servidor; aquí solo se lee y se borra. */
+const progreso = (F, db, uid) => F.doc(db, 'usuarios', uid, 'curso', 'progreso');
+
+/** Progreso de la cuenta `uid`: {retos:{id: fecha ISO}}. Vacío si todavía no aprobó nada. */
+export async function leerProgreso(uid) {
+  const {db, F} = await conectar();
+  const {retos = {}} = (await F.getDoc(progreso(F, db, uid))).data() || {};
+  return {retos:Object.fromEntries(Object.entries(retos).map(([id, fecha]) => [id, fecha.toDate().toISOString()]))};
+}
+
 /** Elimina un programa del usuario `uid`. */
 export async function eliminar(id, uid) {
   const {db, F} = await conectar();
@@ -89,12 +99,12 @@ export async function reabrirCuenta(uid, operacion) {
 }
 
 /**
- * Elimina todos los programas de la cuenta `uid`, que `operacion` cerró antes. Al
+ * Elimina el progreso y todos los programas de la cuenta `uid`, que `operacion` cerró antes. Al
  * terminar, la marca está recién renovada: falta eliminar el usuario.
  */
 export async function eliminarTodo(uid, operacion) {
   const {db, F} = await conectar();
-  const programas = F.query(F.collection(db, 'usuarios', uid, 'guardados'), F.limit(MAX_LOTE - 1));
+  const programas = F.query(F.collection(db, 'usuarios', uid, 'guardados'), F.limit(MAX_LOTE - 2));
   // Hasta leer vacío, porque un lote tiene un máximo.
   for (;;) {
     const {docs} = await F.getDocs(programas);
@@ -102,6 +112,7 @@ export async function eliminarTodo(uid, operacion) {
     // En el mismo lote, que es todo o nada: si esta pestaña estuvo suspendida y perdió
     // la marca, no borra nada. Las reglas no dejan tomarla de nuevo con `nueva:false`.
     lote.update(marca(F, db, uid), {desde:F.serverTimestamp(), por:operacion, nueva:false});
+    lote.delete(progreso(F, db, uid));
     docs.forEach(d => lote.delete(d.ref));
     await conMarca(lote.commit());
     if (!docs.length) return;
