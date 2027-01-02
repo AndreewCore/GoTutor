@@ -93,6 +93,43 @@ test('analizar un caso del catálogo lo deja como visto en la cuenta', async () 
   assert.deepEqual(Object.keys((await almacen.leerProgreso(uid)).casos), [caso.id]);
 });
 
+test('la interfaz refleja lo que guardó el servidor, y solo en la cuenta que lo hizo', async () => {
+  const auth = await vite.ssrLoadModule('/src/auth.js'), api = await vite.ssrLoadModule('/src/api.js');
+  const progreso = await vite.ssrLoadModule('/src/datos/progreso.js');
+  const real = globalThis.fetch;
+  // En la página las rutas son relativas; aquí hay que decir dónde está Flask.
+  globalThis.fetch = (ruta, op) => real(typeof ruta === 'string' && ruta.startsWith('/api') ? API + ruta : ruta, op);
+  const vistos = () => [Object.keys(progreso.progreso().retos), Object.keys(progreso.progreso().casos)];
+  try {
+    auth.fijarUsuario(null);
+    assert.equal((await api.calificar(RETO, soluciones[RETO], null)).progreso, 'invitado');
+    assert.deepEqual([vistos(), progreso.faltaProgreso()], [[[], []], false]);
+
+    await entrar('lina');
+    auth.fijarUsuario(conexion.auth.currentUser);
+    await progreso.cargarProgreso();
+    assert.equal((await api.calificar(RETO, soluciones[RETO], null)).progreso, 'guardado');
+    await api.analizar(CASOS[0].codigo, 'main.go');
+    assert.deepEqual(vistos(), [[RETO], [CASOS[0].id]]);
+    progreso.olvidarProgreso();
+    assert.equal(progreso.faltaProgreso(), true);
+    const primera = progreso.cargarProgreso();
+    assert.equal(progreso.cargarProgreso(), primera, 'dos vistas comparten la misma lectura');
+    await primera;
+    assert.deepEqual([vistos(), progreso.faltaProgreso()], [[[RETO], [CASOS[0].id]], false]);
+
+    // Al entrar otra cuenta no se ve nada de la anterior, ni se anota lo que llegue tarde.
+    await entrar('mario');
+    auth.fijarUsuario(conexion.auth.currentUser);
+    assert.deepEqual([vistos(), progreso.faltaProgreso()], [[[], []], true]);
+    progreso.anotar('otra-cuenta', 'retos', RETO);
+    assert.deepEqual(vistos(), [[], []]);
+  } finally {
+    globalThis.fetch = real;
+    auth.fijarUsuario(null);
+  }
+});
+
 test('dos retos aprobados a la vez no se pisan', async () => {
   const uid = await entrar('fabio'), t = await token();
   const r = await Promise.all([intentar(RETO, soluciones[RETO], t), intentar(OTRO, soluciones[OTRO], t)]);

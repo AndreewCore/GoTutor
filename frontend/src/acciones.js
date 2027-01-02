@@ -4,15 +4,18 @@ import {elegirEnCodigo, elegirToken, previsualizar} from './arbol/vista.js';
 import {cerrarMenu, renderBar} from './barra.js';
 import {descargarDatos, entrar, ofrecerEliminar, ofrecerPaso, precalentar, recargar, salir} from './cuenta.js';
 import {buscarCaso} from './datos/catalogo.js';
+import {buscarModulo} from './datos/curso.js';
 import {findExample} from './datos/ejemplos.js';
 import {buscarSeccion, programa} from './datos/especificacion.js';
 import {activeFile, guardadoDelBorrador, isMulti, persistDraft, setDraft, starterFiles, st, ui} from './estado.js';
 import {mismosArchivos} from './datos/conflicto.js';
-import {closeModal, modalAction, notImplToast, openModal, toast} from './interfaz.js';
+import {closeModal, modalAction, openModal, toast} from './interfaz.js';
 import {route} from './router.js';
 import {fileSelHTML} from './componentes.js';
 import {analizarNb, rerenderNb} from './vistas/cuaderno.js';
+import {reintentarCurso} from './vistas/curso.js';
 import {alternarTutor, ejecutarAnalisis, refreshEditor, refreshResults} from './vistas/libre.js';
+import {comprobarReto, pedirAyuda, reiniciarReto} from './vistas/reto.js';
 import {$, cloneFiles, esc, fmtDate, lineCount, nuevoId, plural} from './util.js';
 
 const goLibre = () => { if (location.hash === '#libre') route(); else location.hash = '#libre'; };
@@ -227,19 +230,23 @@ document.addEventListener('click', ev => {
   if (!a) return;
   switch (a.dataset.act) {
     case 'menu': ui.menu = !ui.menu; renderBar(); if (ui.menu) precalentar(); break;
-    case 'ni': ui.menu = false; renderBar(); notImplToast(); break;
     case 'login': ui.menu = false; renderBar(); entrar(); break;
     case 'logout': ui.menu = false; renderBar(); salir(); break;
     case 'pasar': ui.menu = false; renderBar(); ofrecerPaso(); break;
     case 'descargar-datos': ui.menu = false; renderBar(); descargarDatos(); break;
     case 'eliminar-cuenta': ui.menu = false; renderBar(); ofrecerEliminar(); break;
-    case 'privacidad': ui.menu = false; renderBar(); break; // el enlace cambia la vista
+    case 'cerrar-menu': ui.menu = false; renderBar(); break; // el enlace cambia la vista
     case 'recargar': recargar(); break;
     case 'analyze': ejecutarAnalisis(); break;
     case 'save': openSaveModal(); break;
     case 'tutor': alternarTutor(); break;
     case 'open-ex': { const ex = findExample(a.dataset.id); loadIntoLibre({files:[{name:'main.go', code:ex.code}], exampleId:ex.id}, {analizar:true}); break; }
     case 'open-doc': { const {caso, id, i} = a.dataset; loadIntoLibre({files:[{name:'main.go', code:caso ? buscarCaso(caso).codigo : programa(buscarSeccion(id).puntos[+i])}]}, {analizar:true}); break; }
+    case 'open-modulo': loadIntoLibre({files:[{name:'main.go', code:buscarModulo(a.dataset.id).ejemplo}]}, {analizar:true}); break;
+    case 'curso-reintentar': reintentarCurso(route); break;
+    case 'reto-comprobar': comprobarReto(); break;
+    case 'reto-ayuda': pedirAyuda(); break;
+    case 'reto-reiniciar': reiniciarReto(); break;
     case 'open-blank': loadIntoLibre({files:starterFiles()}); break;
     case 'open-saved': { const s = G.buscar(a.dataset.id); loadIntoLibre({files:cloneFiles(s.files), active:ui.nbFile, savedId:s.id, savedUid:G.cuenta(), savedFiles:cloneFiles(s.files)}); break; }
     case 'upload': $('#upfile').click(); break;
@@ -284,6 +291,7 @@ document.addEventListener('keydown', ev => {
     else if (ui.menu) { ui.menu = false; renderBar(); }
     else if (ui.renaming) { ui.renaming = false; route(); }
   }
+  if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && ui.view === 'reto') { ev.preventDefault(); comprobarReto(); }
   if ((ev.ctrlKey || ev.metaKey) && ui.view === 'libre') {
     const k = ev.key.toLowerCase();
     if (k === 's') { ev.preventDefault(); openSaveModal(); }

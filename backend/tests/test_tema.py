@@ -18,7 +18,7 @@ _SINTAXIS = ["sx-kw", "sx-type", "sx-str", "sx-num", "sx-fn", "sx-id", "sx-op", 
 
 # Texto -> fondos sobre los que aparece. Mínimo 4.5:1.
 TEXTO = {
-    "ink": ["bg", "surface", "surface-2", "hl", "accent-soft", "sun-soft", "err-soft"],
+    "ink": ["bg", "surface", "surface-2", "hl", "accent-soft", "sun-soft", "err-soft", "ok-soft"],
     "muted": ["bg", "surface", "surface-2", "hl", "accent-soft", "err-soft"],
     "accent": ["bg", "surface", "surface-2", "accent-soft"],
     "accent-dark": ["bg", "surface", "accent-soft", "sun-soft"],
