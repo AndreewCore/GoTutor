@@ -6,10 +6,10 @@ MODULO = Modulo(
     id="concurrencia",
     titulo="Canales, select, go y defer",
     explicacion=(
-        "`go f()` lanza `f` en paralelo y `defer f()` la deja para cuando termine la función actual. Las dos necesitan una **llamada**, con sus paréntesis.",
+        "`go f()` lanza `f` en otra **goroutine**, que avanza a la vez que el resto, y `defer f()` la deja para cuando termine la función actual. Las dos necesitan una **llamada**, con sus paréntesis.",
         "Un **canal** lleva valores de un tipo entre goroutines: `c <- 5` envía y `<-c` recibe. "
         "En los parámetros se puede limitar su dirección: `chan<- int` solo envía y `<-chan int` solo recibe.",
-        "`select` espera en varios canales a la vez, y cada `case` tiene que enviar o recibir. `close(c)` avisa que no habrá más valores, y eso termina un `for range`.",
+        "`select` espera en varios canales a la vez, y cada `case` tiene que enviar o recibir; también puede haber un `default`. `close(c)` avisa que no habrá más valores, y eso termina un `for range`.",
     ),
     ejemplo='''package main
 
@@ -144,6 +144,7 @@ func main() {
 ''',
             pide=(pide("main", "mensajes := make(chan string, 1) ;"), pide("main", "mensajes <-", texto="un envío por `mensajes`"),
                   pide("main", "fmt.Println(<-mensajes) ;")),
+            error=pide("main", "mensajes <-", texto="el envío por `mensajes`"),
             pistas=("El tipo del canal está en `make`.",
                     "Cambia lo que va a la derecha de la flecha por un valor de otro tipo.",
                     "Escribe `mensajes <- 7`."),

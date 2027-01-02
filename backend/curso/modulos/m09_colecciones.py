@@ -7,8 +7,8 @@ MODULO = Modulo(
     titulo="Arreglos, slices y maps",
     explicacion=(
         "Un **arreglo** tiene una longitud fija que es parte de su tipo: `[3]int`. Se cuenta desde 0, así que el último índice es la longitud menos uno.",
-        "Un **slice**, `[]int`, puede crecer. `append` no lo modifica: devuelve el slice nuevo, y hay que guardarlo.",
-        "Un **map** asocia claves con valores: `map[string]int`. En un literal cada clave aparece una sola vez, y su tipo tiene que poder compararse con `==`.",
+        "Un **slice**, `[]int`, puede crecer. `append` no cambia tu variable: devuelve el slice con el elemento agregado, y hay que guardarlo.",
+        "Un **map** asocia claves con valores: `map[string]int`. En un literal no se repite una clave constante, y su tipo tiene que poder compararse con `==`.",
     ),
     ejemplo='''package main
 
@@ -83,8 +83,8 @@ func main() {
             pide=(pide("main", 'tareas := []string{"leer"} ;'),
                   pide("main", 'tareas = append(tareas, "practicar") ;', texto="`tareas` actualizada con lo que devuelve `append`"),
                   pide("main", "fmt.Println(tareas) ;")),
-            pistas=("`append` no cambia el slice que recibe.",
-                    "Devuelve un slice nuevo. ¿Dónde debería quedar?",
+            pistas=("`append` no cambia la variable que recibe.",
+                    "Devuelve el slice con la tarea agregada. ¿Dónde debería quedar?",
                     "Escribe `tareas = append(tareas, \"practicar\")`."),
         ),
         Reto(
@@ -118,6 +118,7 @@ func main() {
 ''',
             pide=(pide("main", "capitales := map[string]string{"), pide("main", '"Ecuador": "Quito"'), pide("main", '"Perú": "Lima"'),
                   pide("main", 'fmt.Println(capitales["Ecuador"]) ;')),
+            error=pide("main", *(f"{clave}:" for clave in ('"Ecuador"', '"Perú"')), texto="la entrada con la clave repetida"),
             pistas=("El valor puede ser cualquiera: lo que importa es la clave.",
                     "No olvides la coma al final de la línea nueva.",
                     "Agrega `\"Ecuador\": \"Guayaquil\",` después de Perú."),

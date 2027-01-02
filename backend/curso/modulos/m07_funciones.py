@@ -7,8 +7,9 @@ MODULO = Modulo(
     titulo="Funciones y return",
     explicacion=(
         "La **firma** de una función dice qué recibe y qué devuelve: `func dividir(a, b int) (int, int)` recibe dos enteros y devuelve otros dos.",
-        "Quien la llama tiene que pasar la cantidad y los tipos exactos, y recibir todos los resultados. Si uno no interesa, se descarta con `_`.",
-        "Si la función devuelve algo, todos sus caminos tienen que terminar en un `return`, un `panic` o un bucle sin salida. "
+        "Quien la llama pasa un argumento por cada parámetro, con un tipo que encaje; solo una función variádica (`...int`) admite más o menos. "
+        "Si guardas los resultados, hay que recibirlos todos, y el que no interese se descarta con `_`.",
+        "Si la función devuelve algo, ningún camino puede llegar a la llave final: lo normal es que todos terminen en un `return`, un `panic` o un bucle sin salida. "
         "Go lo revisa antes de ejecutar: un `if` sin `else` deja un camino abierto.",
     ),
     ejemplo='''package main
@@ -64,8 +65,10 @@ func main() {
 	fmt.Println(resultado(45))
 }
 ''',
-            pide=(pide("", "func resultado(nota int) string {"), pide("resultado", "if nota >= 60 {"),
-                  pide("resultado", 'return "aprobado" ;'), pide("resultado", 'return "reprobado" ;'),
+            pide=(pide("", "func resultado(nota int) string {"), pide(
+                      "resultado", *(f'if nota >= 60 {{ return "aprobado" ; }} {fin}' for fin in (
+                          '; return "reprobado" ;', 'else { return "reprobado" ; }', '; if nota < 60 { return "reprobado" ; }')),
+                      texto="el `if` de «aprobado», seguido de un camino que devuelva «reprobado»"),
                   pide("main", "fmt.Println(resultado(45)) ;")),
             pistas=("Sigue el programa con `nota` igual a 45. ¿Dónde termina?",
                     "Falta un `return` para cuando la condición es falsa.",
@@ -73,7 +76,7 @@ func main() {
         ),
         Reto(
             id="funciones-resto", tipo="corrige", titulo="Falta la mitad de la respuesta",
-            enunciado="`dividir` promete el cociente y el resto de `a` entre `b`, pero solo entrega uno. Completa lo que devuelve, sin cambiar su firma.",
+            enunciado="`dividir` promete el cociente y el resto de `a` entre `b`, pero solo entrega uno. Complétalo en el mismo `return`, sin cambiar la firma.",
             caso="return-statements-2",
             inicial='''package main
 
@@ -101,9 +104,10 @@ func main() {
 	fmt.Println(cociente, resto)
 }
 ''',
-            pide=(pide("", "func dividir(a, b int) (int, int) {"), pide("dividir", "a / b"),
-                  pide("dividir", "a % b", "a - b * (a / b)", "a - (a / b) * b", "a - a / b * b", "a - b * cociente", "a - cociente * b",
-                       texto="el resto de `a` entre `b`"),
+            pide=(pide("", "func dividir(a, b int) (int, int) {"), 
+                  pide("dividir", *(f"return {c}, {r} ;" for c in ("a / b", "(a / b)")
+                                    for r in ("a % b", "(a % b)", "a - b * (a / b)", "a - (a / b) * b", "a - a / b * b")),
+                       texto="un `return` con el cociente y el resto de `a` entre `b`"),
                   pide("main", "cociente, resto := dividir(17, 5) ;"), pide("main", "fmt.Println(cociente, resto) ;")),
             pistas=("Cuenta los tipos que hay después de los parámetros y los valores del `return`.",
                     "El resto de una división entera se calcula con `%`.",
@@ -143,6 +147,7 @@ func main() {
 ''',
             pide=(pide("", "func saludar(nombre string, veces int) {"), pide("saludar", 'fmt.Println("Hola,", nombre) ;'),
                   pide("main", "saludar(", texto="una llamada a `saludar` en `main`")),
+            error=pide("main", "saludar(", texto="la llamada a `saludar`"),
             pistas=("La firma pide dos argumentos, en un orden y con un tipo cada uno.",
                     "Puedes quitar uno, agregar otro o cambiar su tipo.",
                     "Escribe `saludar(\"Rosa\")`."),

@@ -84,7 +84,7 @@ func main() {
 ''',
             pide=(pide("", "type Figura interface { Area() float64 ;", texto="la interfaz `Figura` con `Area() float64`"),
                   pide("", "lado float64 ;", texto="el campo `lado float64` de `Cuadrado`"),
-                  pide("Area", "(c Cuadrado)", "(c *Cuadrado)", texto="el método que calcula el área, con receptor `Cuadrado`"),
+                  pide("", "func (c Cuadrado) Area() float64 {", texto="el método de `Cuadrado` que calcula el área, con el nombre correcto"),
                   pide("Area", "return c.lado * c.lado ;"),
                   pide("main", "var f Figura = Cuadrado{lado: 3} ;"), pide("main", "fmt.Println(f.Area()) ;")),
             pistas=("Compara, letra por letra, el método que pide la interfaz con el que tiene `Cuadrado`.",
@@ -93,7 +93,7 @@ func main() {
         ),
         Reto(
             id="structs-puntero", tipo="corrige", titulo="El contador que necesita su dirección",
-            enunciado="`Sumar` modifica el contador, por eso su receptor es un puntero. Haz que `s` pueda guardar un contador sin tocar el método.",
+            enunciado="`Sumar` modifica el contador, por eso su receptor es un puntero. Cambia la línea de `s`, y solo esa, para que pueda guardar un contador.",
             caso="method-sets-1",
             inicial='''package main
 
@@ -141,7 +141,8 @@ func main() {
 ''',
             pide=(pide("", "type Sumador interface { Sumar() int ;", texto="la interfaz `Sumador` con `Sumar() int`"),
                   pide("", "func (c *Contador) Sumar() int {"), pide("Sumar", "c.valor++ ;"), pide("Sumar", "return c.valor ;"),
-                  pide("main", "Contador{valor: 10}", texto="un contador que empiece en 10"), pide("main", "var s Sumador ="),
+                  pide("main", "var s Sumador = &Contador{valor: 10} ;", "var s Sumador = (&Contador{valor: 10}) ;",
+                       texto="`s` con un contador que empiece en 10"),
                   pide("main", "fmt.Println(s.Sumar()) ;")),
             pistas=("El mensaje del analizador dice qué tipo de receptor tiene el método.",
                     "Quien cumple la interfaz es el puntero al contador, no el contador.",
@@ -149,7 +150,7 @@ func main() {
         ),
         Reto(
             id="structs-metodo", tipo="provoca", titulo="Un método para quien no puede",
-            enunciado="Solo puedes agregar métodos a los tipos de tu propio paquete. Demuéstralo: agrega un método a un tipo de Go, como `string`.",
+            enunciado="Solo puedes agregar métodos a los tipos de tu propio paquete. Demuéstralo: agrega un método a `string`, un tipo de Go.",
             caso="method-declarations-1",
             inicial='''package main
 
@@ -191,6 +192,7 @@ func main() {
 ''',
             pide=(pide("", "func (c Cuenta) Saldo() int {"), pide("Saldo", "return c.saldo ;"),
                   pide("main", "cuenta := Cuenta{saldo: 80} ;"), pide("main", "fmt.Println(cuenta.Saldo()) ;")),
+            error=pide("", "func (… string)", "func (… *string)", "func (string)", "func (*string)", texto="el método de `string`"),
             pistas=("Un método se escribe igual que `Saldo`, pero con otro receptor.",
                     "Deja `Cuenta` como está y escribe debajo un método con receptor `s string`.",
                     "Agrega `func (s string) Gritar() string { return s + \"!\" }`."),

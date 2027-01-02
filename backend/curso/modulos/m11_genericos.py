@@ -9,7 +9,7 @@ MODULO = Modulo(
         "Una función genérica trabaja con varios tipos. En `func primero[T any](lista []T) T`, `T` es un **parámetro de tipo** y `any` es su **restricción**.",
         "La restricción dice qué tipos se aceptan y, por eso, qué se puede hacer con ellos. Con `any` casi nada: ni sumar ni comparar con `>`. "
         "Con `int | float64` sí, porque los dos tipos lo permiten.",
-        "Casi siempre Go deduce `T` a partir de los argumentos. Si `T` no aparece en ellos, hay que escribirlo: `crear[string]()`.",
+        "Casi siempre Go deduce `T` a partir de los argumentos. Si no dicen nada sobre `T`, hay que escribirlo: `crear[string]()`.",
     ),
     ejemplo='''package main
 
@@ -67,8 +67,8 @@ func main() {
 	fmt.Println(maximo(3, 8), maximo(2.5, 1.5))
 }
 ''',
-            pide=(pide("", "func maximo[T", texto="la función genérica `maximo`"), pide("maximo", "(a, b T) T {"), pide("maximo", "if a > b {"),
-                  pide("maximo", "return a ;"), pide("maximo", "return b ;"),
+            pide=(pide("", "func maximo[T", texto="la función genérica `maximo`"), pide("maximo", "(a, b T) T {"), 
+                  pide("maximo", "if a > b { return a ; } ; return b ;", texto="la comparación `a > b`, con sus dos `return`"),
                   pide("main", "fmt.Println(maximo(3, 8), maximo(2.5, 1.5)) ;")),
             pistas=("Con `any`, `T` podría ser un tipo que no tiene orden, como un map.",
                     "La restricción puede ser una lista de tipos separados por `|`.",
@@ -107,7 +107,7 @@ func main() {
 }
 ''',
             pide=(pide("", "func lista[T any](n int) []T {"), pide("lista", "return make([]T, n) ;"),
-                  pide("main", "lista[string](2) ;", texto="la llamada a `lista` con 2 elementos y su tipo"),
+                  pide("main", "nombres := lista[string](2) ;", texto="la llamada a `lista` con 2 elementos y su tipo"),
                   pide("main", 'nombres[0] = "Inés" ;'), pide("main", "fmt.Println(len(nombres), nombres[0]) ;")),
             pistas=("El único argumento es `2`, que no dice nada sobre `T`.",
                     "Cuando Go no puede deducir el tipo, se escribe entre corchetes después del nombre.",
@@ -144,6 +144,7 @@ func main() {
 ''',
             pide=(pide("", "func sumar[T int | float64](a, b T) T {"), pide("sumar", "return a + b ;"),
                   pide("main", "fmt.Println(sumar(1, 2)) ;")),
+            error=pide("main", "sumar(", "sumar[", texto="una llamada a `sumar`"),
             pistas=("La restricción solo nombra dos tipos.",
                     "Las cadenas también se unen con `+`, pero `string` no está en la lista. Los dos argumentos deben ser del mismo tipo.",
                     "Agrega `fmt.Println(sumar(\"a\", \"b\"))`."),

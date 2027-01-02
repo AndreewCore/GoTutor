@@ -10,7 +10,7 @@ MODULO = Modulo(
         "`switch` compara un valor con varios `case` y ejecuta el primero que coincide, sin seguir con el siguiente. "
         "Un mismo valor constante no puede estar en dos `case`.",
         "`for` es el único bucle de Go: con tres partes, solo con una condición, sin nada o con `range`. "
-        "`break` sale del bucle o del `switch`, y `continue` pasa a la siguiente vuelta: fuera de ellos no significan nada.",
+        "`break` sale del bucle, `switch` o `select` donde está, y `continue` pasa a la siguiente vuelta del bucle. En otro lugar no tienen sentido, y Go los rechaza.",
     ),
     ejemplo='''package main
 
@@ -61,9 +61,9 @@ func main() {
 }
 ''',
             pide=(pide("main", "stock := 4 ;"),
-                  pide("main", *(f"if {a}{c}{b} {{" for c in ("stock > 0", "stock >= 1", "stock != 0", "0 < stock", "1 <= stock", "0 != stock")
+                  pide("main", *(f"if {a}{c}{b} {{" for c in ("stock > 0", "stock >= 1", "0 < stock", "1 <= stock")
                                  for a, b in (("", ""), ("(", ")"))), texto="un `if` que pregunte si `stock` es mayor que cero"),
-                  pide("main", 'fmt.Println("Hay unidades") ;')),
+                  pide("main", '{ fmt.Println("Hay unidades") ; }', texto="`fmt.Println(\"Hay unidades\")` dentro del `if`")),
             pistas=("En Go, un número no es verdadero ni falso.",
                     "La condición tiene que ser una comparación, que da un `bool`.",
                     "Escribe `if stock > 0 {`."),
@@ -108,9 +108,10 @@ func main() {
 	fmt.Println(tipoDeDia(5))
 }
 ''',
-            pide=(pide("tipoDeDia", "switch dia {"), pide("tipoDeDia", "case 1, 2, 3, 4, 5:"),
-                  pide("tipoDeDia", "case 6, 7:", "case 7, 6:", texto="un `case` con el 6 y el 7"),
-                  pide("tipoDeDia", 'return "laborable" ;'), pide("tipoDeDia", 'return "fin de semana" ;'),
+            pide=(pide("tipoDeDia", "switch dia {"),
+                  pide("tipoDeDia", 'case 1, 2, 3, 4, 5: return "laborable" ;', texto="el `case` del 1 al 5, con «laborable»"),
+                  pide("tipoDeDia", *(f'case {c}: return "fin de semana" ;' for c in ("6, 7", "7, 6")),
+                       texto="un `case` con el 6 y el 7, con «fin de semana»"),
                   pide("tipoDeDia", 'return "no existe" ;'), pide("main", "fmt.Println(tipoDeDia(5)) ;")),
             pistas=("Compara los valores de los dos `case`.",
                     "El 5 está en los dos, y solo se ejecutaría el primero.",
@@ -148,6 +149,7 @@ func main() {
 ''',
             pide=(pide("main", "for i := 1; i <= 3; i++ {"), pide("main", 'fmt.Println("Vuelta", i) ;'), pide("main", "continue ;"),
                   pide("main", 'fmt.Println("Fin") ;')),
+            error=pide("main", "continue ;", texto="la línea de `continue`"),
             pistas=("El programa se lee sin problemas; el error aparece al revisar el significado.",
                     "Busca un sitio de `main` que no esté entre las llaves del `for`.",
                     "Escribe `continue` justo antes de `fmt.Println(\"Fin\")`."),
